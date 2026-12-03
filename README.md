@@ -258,3 +258,7 @@ All settings come from `.env` or the environment; see `.env.example`. You can ch
 | `rag.py`, `local_tools.py` | Policy search and local tools |
 | `tests/`, `redteam.py` | Safety tests and attack cases |
 | `tools/capture_showcases.py` | Re-runs the showcases and saves the screenshots |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
