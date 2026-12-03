@@ -1,0 +1,7 @@
+.venv/
+runtime/
+__pycache__/
+.pytest_cache/
+.env
+*.json.key
+.DS_Store

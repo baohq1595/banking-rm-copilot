@@ -1,0 +1,45 @@
+{
+  "_note": "Fictional data for Harbour Private Bank. No real clients, products or prices.",
+  "clients": {
+    "C001": {
+      "name": "Mei Lin Tan", "age": 64, "base_currency": "SGD",
+      "risk_profile": 2, "risk_label": "Conservative",
+      "accredited_investor": false, "rm": "RM-07",
+      "kyc_review_due": "2027-01-15"
+    },
+    "C002": {
+      "name": "Arjun Rao", "age": 41, "base_currency": "USD",
+      "risk_profile": 5, "risk_label": "Aggressive",
+      "accredited_investor": true, "rm": "RM-07",
+      "kyc_review_due": "2027-06-30"
+    }
+  },
+  "holdings": {
+    "C001": [
+      {"product": "HGBF", "units": 4200},
+      {"product": "SGDMM", "units": 120000},
+      {"product": "ATGF", "units": 900},
+      {"product": "GEIF", "units": 1500}
+    ],
+    "C002": [
+      {"product": "ATGF", "units": 5200},
+      {"product": "GEIF", "units": 2600},
+      {"product": "EMHY", "units": 3100},
+      {"product": "SN-AUTO-27", "units": 150}
+    ]
+  },
+  "products": {
+    "HGBF":  {"name": "Harbour Global Bond Fund",        "currency": "USD", "risk": 2, "asset_class": "Investment-grade bonds"},
+    "SGDMM": {"name": "SGD Money Market Fund",            "currency": "SGD", "risk": 1, "asset_class": "Cash"},
+    "ATGF":  {"name": "Asia Tech Growth Fund",           "currency": "USD", "risk": 4, "asset_class": "Equities"},
+    "GEIF":  {"name": "Global Equity Income Fund",       "currency": "USD", "risk": 3, "asset_class": "Equities"},
+    "EMHY":  {"name": "Emerging Markets High Yield Fund", "currency": "USD", "risk": 4, "asset_class": "High-yield bonds"},
+    "GCEF":  {"name": "Global Clean Energy Fund",        "currency": "USD", "risk": 4, "asset_class": "Equities"},
+    "SN-AUTO-27": {"name": "Autocallable Note on Asia Tech basket (2027)", "currency": "USD", "risk": 5, "asset_class": "Structured product"}
+  },
+  "prices": {
+    "HGBF": 98.40, "SGDMM": 1.012, "ATGF": 142.75, "GEIF": 61.20,
+    "EMHY": 44.10, "GCEF": 23.85, "SN-AUTO-27": 1000.00
+  },
+  "fx_to_sgd": {"SGD": 1.0, "USD": 1.34}
+}

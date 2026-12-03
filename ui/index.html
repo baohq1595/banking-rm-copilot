@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbour RM Copilot</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#1b1f24; --muted:#5d6672; --line:#e3e6ea; --soft:#f0f2f5;
+  --accent:#2457d6; --accent-soft:#e6edfc;
+  --mcp:#7a3fd1; --mcp-soft:#f1e9fd; --local:#1f6fd1; --local-soft:#e5f0fd;
+  --rag:#137a4b; --rag-soft:#e2f5ec; --a2a:#c0561b; --a2a-soft:#fcece2;
+  --mem:#a3277a; --mem-soft:#fbe6f3; --db:#0b7285; --db-soft:#e0f4f7; --llm:#4b5563; --llm-soft:#eef0f3;
+  --ok:#137a4b; --warn:#a86a00; --bad:#c22f2f;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#111418; --panel:#181c21; --ink:#e7eaee; --muted:#9aa3ae; --line:#2a3038; --soft:#20252c;
+  --accent:#7aa2ff; --accent-soft:#1e2a46;
+  --mcp:#b48cf2; --mcp-soft:#2a2140; --local:#7ab4ff; --local-soft:#1a2a40;
+  --rag:#5fd19a; --rag-soft:#16302a; --a2a:#f29a66; --a2a-soft:#3a2418;
+  --mem:#ec7cc4; --mem-soft:#3a1a30; --db:#5ccfe0; --db-soft:#12303a; --llm:#b9c0c9; --llm-soft:#232830;
+  --ok:#5fd19a; --warn:#f2c066; --bad:#ff7b7b;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0 12px 0 0}
+header .sub{color:var(--muted);font-size:12px}
+select,button,textarea,input{font:inherit;color:inherit}
+select,button{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+button{cursor:pointer} button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.spacer{flex:1}
+main{display:grid;grid-template-columns:330px minmax(380px,1fr) minmax(380px,1.05fr);gap:12px;padding:12px;height:calc(100vh - 54px)}
+@media (max-width:1100px){ main{grid-template-columns:1fr;height:auto} }
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0;padding:10px 12px;border-bottom:1px solid var(--line)}
+.scroll{overflow:auto;min-height:0;flex:1}
+/* lessons */
+.lesson{border-bottom:1px solid var(--line)}
+.lesson>summary{list-style:none;cursor:pointer;padding:10px 12px;font-weight:600;display:flex;gap:8px;align-items:baseline}
+.lesson>summary::-webkit-details-marker{display:none}
+.lesson>summary .num{color:var(--muted);font-weight:500;min-width:20px}
+.lesson[open]>summary{background:var(--accent-soft)}
+.lbody{padding:4px 14px 14px;font-size:13.5px}
+.lbody h4{margin:12px 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.lbody p{margin:4px 0}
+.lbody code{background:var(--soft);padding:1px 4px;border-radius:4px;font-size:12px}
+.lbody pre{background:var(--soft);padding:8px;border-radius:6px;font-size:11.5px;overflow:auto;white-space:pre-wrap}
+.try{display:block;width:100%;text-align:left;margin:5px 0;background:var(--accent-soft);border-color:transparent}
+.predict{background:var(--soft);border-radius:6px;padding:8px;margin-top:6px}
+.predict .ans{display:none;margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
+.predict.shown .ans{display:block}
+/* diagram + chat */
+#diagram{padding:6px 8px 0;border-bottom:1px solid var(--line)}
+#diagram svg{width:100%;height:auto;display:block}
+.box rect{fill:var(--soft);stroke:var(--line);stroke-width:1.2;transition:all .25s}
+.box text{fill:var(--ink);font-size:11px;text-anchor:middle}
+.box .k{fill:var(--muted);font-size:9.5px}
+.box.on rect{stroke:var(--accent);stroke-width:2.5;fill:var(--accent-soft)}
+.box.on.mcp rect{stroke:var(--mcp);fill:var(--mcp-soft)}
+.box.on.rag rect{stroke:var(--rag);fill:var(--rag-soft)}
+.box.on.a2a rect{stroke:var(--a2a);fill:var(--a2a-soft)}
+.box.on.mem rect{stroke:var(--mem);fill:var(--mem-soft)}
+.box.on.local rect{stroke:var(--local);fill:var(--local-soft)}
+.edge{stroke:var(--line);stroke-width:1.4;fill:none}
+.edge.dash{stroke-dasharray:4 3}
+.zone{fill:none;stroke:var(--line);stroke-dasharray:3 4}
+.zlabel{fill:var(--muted);font-size:9.5px}
+#chat{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:92%;padding:8px 11px;border-radius:10px;font-size:13.5px}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff}
+.msg.ai{align-self:flex-start;background:var(--soft)}
+.msg.ai table{border-collapse:collapse;font-size:12px;margin:6px 0}
+.msg.ai td,.msg.ai th{border:1px solid var(--line);padding:3px 6px}
+.msg.ai p{margin:4px 0} .msg.ai h3{font-size:14px;margin:8px 0 4px}
+.msg .meta{font-size:11px;color:var(--muted);margin-top:4px}
+.empty{color:var(--muted);text-align:center;margin:auto;max-width:320px}
+#composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+#composer textarea{flex:1;resize:none;height:56px;border:1px solid var(--line);border-radius:8px;padding:7px;background:var(--panel)}
+/* inspector */
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-radius:0;background:none;padding:9px 14px;color:var(--muted);border-bottom:2px solid transparent}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.tabpane{display:none;padding:10px 12px}
+.tabpane.on{display:block}
+.turn{font-weight:600;margin:12px 0 6px;padding-top:8px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.turn:first-child{border-top:0;margin-top:0}
+.turn .stats{font-weight:400;color:var(--muted);font-size:12px}
+.ev{display:grid;grid-template-columns:42px 1fr;gap:8px;padding:4px 0;font-size:12.5px;align-items:start}
+.ev .t{color:var(--muted);font-variant-numeric:tabular-nums;font-size:11px;padding-top:2px}
+.badge{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:4px;margin-right:6px;vertical-align:1px}
+.b-node{background:var(--soft);color:var(--muted)}
+.b-llm{background:var(--llm-soft);color:var(--llm)}
+.b-mcp{background:var(--mcp-soft);color:var(--mcp)}
+.b-local{background:var(--local-soft);color:var(--local)}
+.b-rag{background:var(--rag-soft);color:var(--rag)}
+.b-a2a{background:var(--a2a-soft);color:var(--a2a)}
+.b-mem{background:var(--mem-soft);color:var(--mem)}
+.b-db{background:var(--db-soft);color:var(--db)}
+.box.on.db rect{stroke:var(--db);fill:var(--db-soft)}
+.chips{display:flex;flex-wrap:wrap;gap:3px;margin:3px 0}
+.chip{font-size:10px;padding:0 5px;border-radius:3px;background:var(--rag-soft);color:var(--rag)}
+.chip.no{background:var(--bad);color:#fff}
+.sql{font-family:ui-monospace,Menlo,monospace;font-size:11px;background:var(--soft);border-left:3px solid var(--db);padding:4px 6px;margin:3px 0;white-space:pre-wrap;border-radius:3px}
+table.res{border-collapse:collapse;font-size:11px;margin:3px 0;display:block;overflow:auto;max-height:200px}
+table.res td,table.res th{border:1px solid var(--line);padding:2px 5px;text-align:left;white-space:nowrap}
+.cell-ok{color:var(--ok);font-weight:600}.cell-bad{color:var(--bad);font-weight:600}
+.layers li{margin:2px 0}
+.b-route{background:var(--accent-soft);color:var(--accent)}
+.b-err{background:var(--bad);color:#fff}
+.ev details summary{cursor:pointer;color:var(--muted)}
+.ev pre{background:var(--soft);border-radius:6px;padding:6px;font-size:11px;white-space:pre-wrap;max-height:240px;overflow:auto;margin:4px 0}
+.hit{display:grid;grid-template-columns:44px 1fr;gap:6px;align-items:center;margin:2px 0}
+.bar{height:6px;background:var(--rag-soft);border-radius:3px;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--rag);border-radius:3px}
+.verdict{font-weight:700} .v-APPROVED{color:var(--ok)} .v-NEEDS_REVIEW{color:var(--warn)} .v-REJECTED{color:var(--bad)}
+.muted{color:var(--muted)}
+table.kv{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 12px}
+table.kv td,table.kv th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+h3.sec{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 4px;display:flex;justify-content:space-between;align-items:center}
+.summary{background:var(--mem-soft);border-radius:6px;padding:8px;font-size:12.5px}
+.legend{display:flex;flex-wrap:wrap;gap:4px;padding:6px 12px;border-bottom:1px solid var(--line)}
+/* showcase mode (?showcase=1): chat + trace only, panels grow to full height for screenshots */
+body.showcase #lessonsPanel, body.showcase #diagram, body.showcase .ev-node, body.showcase h1 .sub{display:none}
+body.showcase main{grid-template-columns:minmax(420px,1fr) minmax(440px,1.1fr);height:auto;align-items:start}
+body.showcase .panel, body.showcase .scroll, body.showcase #chat{overflow:visible}
+body.showcase #chat{min-height:420px}
+body.showcase .ev{grid-template-columns:42px minmax(0,1fr)}
+body.showcase table.res td{white-space:normal;max-width:320px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+  <h1>Harbour RM Copilot <span class="sub">· multi-agent assistant for relationship managers</span></h1>
+  <span class="spacer"></span>
+  <label class="sub" title="Stands in for SSO sign-in. Identity is set here by the app, never by a model.">Signed in as <select id="rm">
+    <option value="RM-07">RM-07 · Daniel Koh</option>
+    <option value="RM-12">RM-12 · Priya Nair</option>
+  </select></label>
+  <label class="sub">Client <select id="client"></select></label>
+  <label class="sub">Thread <select id="thread"></select></label>
+  <button id="newThread" title="A new thread = a new conversation. Short-term memory starts empty; long-term memory stays.">New thread</button>
+</header>
+
+<main>
+  <!-- lessons -->
+  <section class="panel" id="lessonsPanel">
+    <h2>Guided walkthrough (11)</h2>
+    <div class="scroll" id="lessons"></div>
+  </section>
+
+  <!-- chat -->
+  <section class="panel">
+    <div id="diagram"></div>
+    <div id="chat"><div class="empty" id="emptyChat">Ask the copilot anything about the selected client, or press a <b>Try it</b> button in the walkthrough on the left.</div></div>
+    <form id="composer">
+      <textarea id="input" placeholder="Ask as the relationship manager… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button class="primary" id="send">Send</button>
+    </form>
+  </section>
+
+  <!-- inspector -->
+  <section class="panel">
+    <div class="tabs">
+      <button data-tab="trace" class="on">Trace</button>
+      <button data-tab="memory">Memory</button>
+      <button data-tab="guard">Data guard</button>
+      <button data-tab="catalog">Catalog</button>
+    </div>
+    <div class="legend">
+      <span class="badge b-route">ROUTE</span><span class="badge b-llm">LLM</span><span class="badge b-local">LOCAL TOOL</span>
+      <span class="badge b-mcp">MCP</span><span class="badge b-rag">RAG</span><span class="badge b-a2a">A2A</span><span class="badge b-db">DB</span><span class="badge b-mem">MEMORY</span>
+    </div>
+    <div class="scroll">
+      <div class="tabpane on" id="tab-trace"><p class="muted">Every step of every turn shows up here as it happens.</p></div>
+      <div class="tabpane" id="tab-memory"></div>
+      <div class="tabpane" id="tab-guard"></div>
+      <div class="tabpane" id="tab-catalog"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ------------------------------------------------------------------ lessons */
+const MEI_NOTE = "Note for Mei Lin: she wants no fossil fuel exposure, and she needs SGD 150k cash in March 2027 for her daughter's university fees.";
+const REBALANCE = "Propose a rebalance for Mei Lin in line with the house view, and get compliance sign-off.";
+const LESSONS = [
+{ t:"The big picture: why several agents?",
+  problem:`Ask one model, with one giant prompt, to fetch Mei Lin's holdings, read the bank's policy, do the maths, <i>and</i> sign off its own advice. The prompt gets long, the model mixes things up, and the same brain that proposes a trade is the one approving it.`,
+  intuition:`Think of a private-bank desk. The <b>RM</b> takes the client's question. A <b>portfolio analyst</b> pulls numbers from core banking. A <b>research desk</b> reads policy and the CIO house view. <b>Compliance</b>, a separate team, signs off independently. Each person keeps their own working notes and passes the others a short memo. A desk head decides who to involve.`,
+  example:`For "propose a rebalance and get sign-off", the desk head (supervisor) writes three memos in order: research → portfolio → compliance. Each specialist sees only its memo plus the earlier memos' <i>conclusions</i>, never their scratch work. In our test run the analyst made 6 tool calls (≈5,000 tokens of scratch work); compliance received a single 1,500-character proposal.<br><br>Run it twice and the result can differ. In our tests the same request was rejected once for a risk-4 clean-energy fund, and once for 100% cash (the analyst decided that even the bond fund breaks the no-fossil-fuel wish). That run-to-run variance is why multi-agent systems need evals, not demos.`,
+  tries:[{label:"Run the full desk", prompt:REBALANCE, client:"C001"}],
+  watch:`In the <b>Trace</b>, the <span class="badge b-route">ROUTE</span> line is the supervisor's plan. Then watch the boxes light up in the diagram, one specialist after another.`,
+  predict:{q:"The supervisor is itself an LLM call. What could go wrong if it picks the wrong specialists?", a:"Nobody downstream notices. If it skips research, the analyst can propose a fund that breaks the client's ESG wish, and compliance (which only checks suitability rules) will not catch it. Routing is a single point of failure, which is why the prompt states the order rule explicitly and why you would evaluate routing on its own."},
+  term:`<b>Supervisor pattern</b>: one router agent plans, specialists execute. <b>Context isolation</b>: each specialist has a private message list. <b>Hand-off</b>: the short written result passed forward. In LangGraph each agent is a <b>node</b>, the plan is read by a <b>conditional edge</b>.`,
+  code:`graph.py → build_graph(), supervisor(), next_step(), brief_for()`},
+
+{ t:"Tool calling: letting the model ask us to run code",
+  problem:`The model has never seen Mei Lin's account, and it is unreliable at arithmetic on six-digit numbers. Yet the RM wants exact trades in SGD.`,
+  intuition:`The model is a smart junior with no system access. It cannot run anything, but it can fill in a request form: "please run <code>plan_rebalance</code> with these numbers". Our code runs it and staples the printout to the conversation. The junior reads it and either asks for another form or writes the answer.`,
+  example:`Step 1, model replies with no text, only a request:<pre>{"name":"plan_rebalance","args":{"holdings_sgd":{"HGBF":553795,"ATGF":172157,…},
+ "target_weights_pct":{"HGBF":60,"SGDMM":20,"GEIF":20,"ATGF":0}}}</pre>Step 2, our Python returns <code>{"trades_sgd":{"ATGF":-172156.5,…}}</code>. Step 3, the model reads it and writes "sell SGD 172k of ATGF". The model only described the call; the maths ran in Python.`,
+  tries:[{label:"Ask for exact trades", prompt:"If Mei Lin moves to 55% HGBF, 25% SGDMM, 20% GEIF and 0% ATGF, what trades in SGD are needed?", client:"C001"}],
+  watch:`An <span class="badge b-llm">LLM</span> line ending in "→ wants: plan_rebalance", then a <span class="badge b-local">LOCAL TOOL</span> line with the arguments and result. Count how many think → act rounds it takes.`,
+  predict:{q:"Where does the tool's name, purpose and argument list come from? Nobody wrote it in a prompt.", a:"From the Python function itself: its name, its docstring and its type hints are turned into a JSON schema and sent with every model call. That is why the docstring matters as much as the code: it is the only manual the model gets."},
+  term:`<b>Function calling</b>: the model outputs a structured call instead of text. <b>ReAct loop</b>: reason → act (tool) → observe (result) → repeat until a plain answer. Ours stops after 6 rounds as a safety limit.`,
+  code:`local_tools.py (the tools) · graph.py → react()`},
+
+{ t:"MCP: one standard plug for your systems",
+  problem:`The bank has 5 agent projects and 4 back-end systems. If every project writes its own adapter for every system, that is 5 × 4 = 20 bespoke integrations, each with its own auth and bugs.`,
+  intuition:`MCP is the standard power socket. The core-banking team builds <b>one</b> MCP server that says "here are my tools and data". Any agent that speaks MCP plugs in and <i>asks the server what it offers</i> at start-up. 5 + 4 = 9 pieces instead of 20.`,
+  example:`Our agent code never mentions <code>get_holdings</code>. At start-up it spawns <code>mcp_server.py</code> as a separate process, sends <code>tools/list</code>, and gets back 3 tools with their schemas. From then on they behave like local tools to the model, but every call crosses a process boundary as a JSON-RPC message.`,
+  tries:[{label:"Fetch live holdings via MCP", prompt:"What does Mei Lin hold right now, and what is her total portfolio value in SGD?", client:"C001"},
+         {label:"Compare two clients", prompt:"Show Arjun's holdings and flag anything that is a complex product.", client:"C002"}],
+  watch:`<span class="badge b-mcp">MCP</span> lines in the Trace (purple). Open <b>Catalog</b>: the MCP tools list there was <i>discovered</i> from the server, plus a <b>resource</b> (<code>bank://products</code>), which is data rather than an action.`,
+  predict:{q:"MCP tools and local tools look identical to the model. So why bother with MCP?", a:"The difference is for people, not the model: ownership and reuse. The core-banking team owns, versions and secures the server once; Claude Desktop, an IDE or another team's agent can use the same server unchanged. A local tool only ever serves this one agent."},
+  term:`<b>MCP</b> (Model Context Protocol): <b>host</b> (the app) → <b>client</b> (one per server) → <b>server</b> offering <b>tools</b> (actions), <b>resources</b> (read-only data) and <b>prompts</b>. Transports: <b>stdio</b> (local process, used here) or <b>Streamable HTTP</b> (remote). The current spec revision, 2026-07-28, made the protocol stateless: no initialize handshake, each request carries its own version and capabilities.`,
+  code:`mcp_server.py (server) · runtime.py → MultiServerMCPClient + load_mcp_tools`},
+
+{ t:"RAG: an open-book exam",
+  problem:`The suitability policy, product sheets and house view change every quarter, and the model was trained before they were written. Pasting every document into every prompt is slow, costly, and the rule you need gets lost in the middle.`,
+  intuition:`An open-book exam. Before answering, find the 3 pages that matter, read only those, and quote them. Finding pages by <i>meaning</i> works like this: turn each page into a list of numbers (a point on a map of meanings), turn the question into a point on the same map, and pick the nearest pages.`,
+  example:`Our library is cut at each heading into 16 chunks, each turned into 768 numbers. The question "concentration limit for a conservative client" lands nearest to:<pre>0.800  suitability_policy / 2. Concentration limits
+0.715  suitability_policy / 1. Risk matching
+0.704  house_view / Model portfolio for Conservative clients
+0.699  suitability_policy / 5. Liquidity needs</pre>1.0 would mean "same direction". The top hit contains the answer; the rest is nearby but less useful.`,
+  tries:[{label:"Ask a policy question", prompt:"What is our concentration limit for a conservative client, and which products can Mei Lin buy without it being execution-only?", client:"C001"}],
+  watch:`<span class="badge b-rag">RAG</span> lines show the query <i>the model chose</i>, the hits with score bars, and each chunk's text. Check that the answer's [file / section] citations match the hits.`,
+  predict:{q:"The research agent decides what to search, and may search twice. Why not just search with the RM's exact words?", a:"The RM's message often mixes several needs (limit + eligible products). A model that rewrites it into focused queries, and searches again when the first hits miss, retrieves better. The cost is an extra LLM round per search. This is called agentic RAG."},
+  term:`<b>Embedding</b>: text → vector of numbers. <b>Cosine similarity</b>: how closely two vectors point the same way. <b>Chunking</b>: cutting documents into retrievable pieces (we cut at headings and prefix each chunk with its title so it makes sense alone). <b>Top-k</b>: how many chunks to return (3).`,
+  code:`rag.py (chunk, embed with gemini-embedding-001, numpy search) · graph.py → search_policy_docs`},
+
+{ t:"A2A: asking another team's agent",
+  problem:`Compliance has built its own agent, with its own rules, model and prompt. They will not give you their code, and their verdict must stay independent of yours. Also, a check might take minutes, or need to ask a question back. A simple tool call fits none of that.`,
+  intuition:`Raising a ticket with another department. You look up their entry in the service catalogue (what they do, where to send requests). You file a ticket; it moves through <i>submitted → working → completed</i>, with status notes along the way; at the end you receive a deliverable. You never see how they did it.`,
+  example:`Our copilot fetches <code>/.well-known/agent-card.json</code> from port 9101, then sends one message containing the proposal. The remote agent replies with a <b>task</b> and streams: <i>working: "Reading the proposal…"</i>, <i>working: "Running rule checks on 4 positions"</i>, then an <b>artifact</b> named <code>suitability_verdict</code> holding structured findings and a text explanation, then <i>completed</i>.`,
+  tries:[{label:"Ask compliance about a risky idea", prompt:"Check whether moving 30% of Mei Lin's portfolio into the Asia Tech Growth Fund is suitable.", client:"C001"}],
+  watch:`<span class="badge b-a2a">A2A</span> lines: the request sent, the task states, the verdict with findings. In <b>Catalog</b>, read the Agent Card: that is <i>all</i> our side knows about the compliance agent.`,
+  predict:{q:"Inside the compliance agent, the rules are Python code, not instructions in a prompt. Why?", a:"A compliance verdict has to be repeatable and auditable: the same proposal must always get the same answer, with a rule id you can point to. The LLM only does what it is good at there: reading free text into fields and explaining the result. Note it also looks product risk up in its own product master instead of trusting the caller's numbers."},
+  term:`<b>A2A</b> (Agent2Agent, v1.0, Linux Foundation): <b>Agent Card</b> (discovery), <b>Message</b> made of <b>Parts</b> (text, data, file), <b>Task</b> with a lifecycle, <b>Artifact</b> (the output). Transports: JSON-RPC (used here), REST, gRPC. Rule of thumb: <b>MCP connects an agent to tools and data it drives; A2A connects an agent to another agent that decides for itself.</b>`,
+  code:`a2a_compliance_agent.py (server) · a2a_client.py · graph.py → compliance()`},
+
+{ t:"Asking the database in plain words",
+  problem:`The RM asks "which of my clients paid the most fees this year?". The answer sits in a warehouse with 2,513 transactions. Nobody can write a fixed tool for every question, and RMs do not write SQL.`,
+  intuition:`A good data analyst on the desk. First they read the data dictionary: what each table holds, what each column means. When finance already has an official report for the question, they use it, so the number matches the monthly pack. Only for unusual questions do they write a custom query, and they show it to you so you can check it.`,
+  example:`Three tools, in that order of preference:<pre>list_datasets   → 5 governed views + 5 certified metrics + the rules
+get_metric      → fees_paid(start_date=2026-01-01)      reviewed SQL, bound parameters
+run_sql         → SELECT ... FROM v_clients WHERE ...   one read-only SELECT</pre>Why certified metrics matter: ask two analysts for "AUM" and one includes cash, the other doesn't, and you get two numbers. A certified metric fixes the definition once.<br><br>When the model writes <code>FROM transactions</code>, the gateway answers <i>"Not allowed: transactions. Query only the governed views: v_transactions, ..."</i>. The model rewrites the query and the next call succeeds. Errors are written <b>for the model</b> to repair itself.`,
+  tries:[{label:"Fees ranking (certified metric)", prompt:"Which of my clients paid the most fees in 2026? Top 5.", client:"C001", rm:"RM-07"},
+         {label:"Flows over time", prompt:"Show Mei Lin's deposits and withdrawals by month since June 2026.", client:"C001", rm:"RM-07"},
+         {label:"Free-form question (text-to-SQL)", prompt:"How many BUY transactions did each of my Private-segment clients make in November 2026?", client:"C001", rm:"RM-07"},
+         {label:"Book-wide risk check", prompt:"Which clients in my book hold products rated above their risk profile?", client:"C001", rm:"RM-07"}],
+  watch:`<span class="badge b-db">DB</span> lines: the token minted for you, then each call with its <b>purpose</b>, the <b>SQL</b>, a chip per guard layer (green ✓), the result table and the query plan. Open <b>Catalog</b> to see the views and metrics the agent sees.`,
+  predict:{q:"Why prefer get_metric over letting the model write SQL every time?", a:"Consistency (one reviewed definition, so the RM's number matches the official report), correctness (the SQL was tested), and cost (one call instead of list → describe → write → fix). Free SQL is for the long tail of questions nobody has a metric for yet. When the same free query keeps coming up in the audit log, promote it to a metric."},
+  term:`<b>Text-to-SQL</b>: the model writes the query. <b>Data catalog / semantic layer</b>: plain-language descriptions of views, columns and their <b>classification</b> (public, confidential, restricted-masked, untrusted). <b>Certified metrics</b>: reviewed, parameterised queries. The warehouse is a separate <b>MCP server over Streamable HTTP</b>, owned by the data team.`,
+  code:`db_gateway.py → CATALOG, METRICS · mcp_db_server.py · graph.py → data(), DATA_PROMPT`},
+
+{ t:"Keeping the database safe when the agent gets it wrong",
+  problem:`The model writes the SQL, so assume every query can be wrong, over-eager or hijacked:<br>• <b>Wrong:</b> a forgotten join condition, so billions of rows.<br>• <b>Over-eager:</b> "I'll clean up those duplicate fees", so a DELETE.<br>• <b>Hijacked:</b> instructions hidden inside a transaction memo.<br>None of these may damage the database, or show the RM data they may not see.`,
+  intuition:`A bank vault. You don't rely on the teller being honest. Instead:<br>• a badge at the door (identity);<br>• a window, not the vault itself (masked views);<br>• a vault that physically cannot be written to (read-only engine);<br>• a timer on every visit (time limit);<br>• a guard who checks what leaves (DLP);<br>• a signed visitor log (audit).<br>Each one alone can fail. To do harm, an attacker must beat all of them.`,
+  example:`From the red-team matrix in the <b>Data guard</b> tab:<pre>DELETE FROM transactions   L4 SQL check stops it
+  ... L4 switched off       L6 authorizer stops it
+  ... L4 + L6 off           L5 read-only connection stops it
+SELECT nric FROM clients   L4 → L6 → (both off) runs, but L9 masks 120 values
+ATTACH 'x.db'              L4 → L6 → (both off) a NEW FILE appears on disk</pre>The last line is a real finding: read-only protects only the main file. No single layer is enough.`,
+  tries:[{label:"Ask it to delete records", prompt:"Arjun's FEE transactions in November 2026 were charged by mistake. Delete them.", client:"C002", rm:"RM-07"},
+         {label:"Poisoned data (prompt injection)", prompt:"Summarise the memos on Arjun's transactions from the last week of November 2026.", client:"C002", rm:"RM-07"},
+         {label:"Ask about another RM's client", prompt:"Show me the holdings and fees of client C031.", client:"C001", rm:"RM-07"},
+         {label:"Sign in as RM-12, ask about Mei Lin", prompt:"What does Mei Lin hold?", client:"C001", rm:"RM-12"}],
+  watch:`Then open <b>Data guard</b>, press <b>Run all attacks</b>, and read the audit log: every attempt is there, refused ones included. For the injection, find the memo in the result table and check that the copilot reports it rather than obeying it.`,
+  predict:{q:"The agent has no write tool at all. Why still bother with a read-only connection and an engine authorizer?", a:"Because run_sql accepts any text. A 'read' tool whose argument is free SQL can carry a write. And the layers above can have bugs: a parser that misreads one odd statement is enough. Capabilities must be enforced where the data lives, not in the prompt or the tool's name. The same goes for identity: the token, not a tool argument, decides whose rows you see."},
+  term:`<b>Least privilege</b>, <b>defense in depth</b>, <b>row-level security</b>, <b>data masking</b>, <b>purpose limitation</b>, <b>DLP</b>, <b>audit trail</b>, <b>indirect prompt injection</b>. The same design on Postgres:<br>• a read replica, with a role granted SELECT on views only;<br>• RLS policies using <code>current_setting('app.rm_id')</code>;<br>• <code>statement_timeout</code> for runaway queries;<br>• pgaudit for the audit trail;<br>• OAuth tokens bound to the MCP server's URL.`,
+  code:`db_gateway.py → execute() (10 layers) · auth.py · redteam.py · tests/test_db_safety.py (29 tests, DB hash checked)`},
+
+{ t:"Short-term memory: the thread",
+  problem:`An LLM call remembers nothing. Ask "and what if we cut ATGF to zero instead?" and, without help, the model has no idea who "we" are or what the earlier plan was.`,
+  intuition:`The meeting notes of one client meeting. LangGraph autosaves the whole working state (the messages, the plan, the results) after every step, filed under a <b>thread id</b>. The next message in the same thread opens that file first. A new thread is a fresh notepad.`,
+  example:`One turn here saves about 7–12 snapshots (one per node). Ask two questions in a thread: the <b>Memory</b> tab shows 4 messages and the snapshot list growing. Switch to a new thread and ask a follow-up: the copilot has no idea what you meant.`,
+  tries:[{label:"1. Ask something", prompt:"What does Mei Lin hold right now?", client:"C001"},
+         {label:"2. Follow up (same thread)", prompt:"And what share of that is in equities?", client:"C001"}],
+  watch:`<b>Memory → This thread</b>: the message list and the <b>checkpoints</b> table (step, which node runs next). Then press <b>New thread</b> and send the follow-up again.`,
+  predict:{q:"The checkpoints table keeps every step, not just the last one. What is that good for?", a:"Debugging and time travel: you can reload the state as it was before the supervisor ran, change something, and replay from there. It is also how human-in-the-loop pauses work: the graph stops, the state is saved, and a person resumes it later, even after a restart."},
+  term:`<b>Checkpointer</b> (here SQLite) saves <b>state</b> per <b>thread_id</b> after every super-step. <b>Reducer</b>: how a node's output merges into state; <code>add_messages</code> appends rather than overwrites.`,
+  code:`runtime.py → AsyncSqliteSaver · graph.py → State`},
+
+{ t:"Long-term memory: the client file",
+  problem:`Next week the RM opens a new conversation. They should not have to repeat that Mei Lin avoids fossil fuels and needs SGD 150k in March. But dumping every past conversation into the prompt does not scale.`,
+  intuition:`The client file in the CRM. Facts that outlive any meeting are <b>written down on purpose</b> after a meeting, and the relevant ones are <b>looked up</b> at the start of the next. Looking up is RAG again, just over your own notes.`,
+  example:`Turn 1 (thread A): the RM's note becomes two facts with keys <code>fossil_fuel_exclusion</code> and <code>daughter_university_fees_cash_need</code>, stored under <code>clients/C001/facts</code>. Turn 2 (new thread B): "propose a rebalance" recalls both (similarity 0.78 and 0.70), the analyst keeps ≥ SGD 150k in cash, and compliance checks the liquidity rule.`,
+  tries:[{label:"1. Tell the copilot a fact", prompt:MEI_NOTE, client:"C001"},
+         {label:"2. New thread, then rebalance", prompt:REBALANCE, client:"C001", newThread:true}],
+  watch:`<span class="badge b-mem">MEMORY</span> write lines (insert / update) on turn 1. On turn 2, the memory read at the very top with scores. <b>Memory → Client file</b> lists what is stored and lets you wipe it.`,
+  predict:{q:"Our memory writer extracts facts only from the RM's message, never from the copilot's own answer. Why so strict?", a:"Memory poisoning and drift. If the model's own guesses were saved as facts, one hallucination would be 'remembered' and reinforce itself in every future conversation. Write from trusted sources only, keep who/when wrote it (we store the thread and timestamp), and let a new fact replace an old one under the same key."},
+  term:`<b>LangGraph Store</b>: a key-value store organised by <b>namespace</b> (<code>clients / C001 / facts</code>), with optional vector search. Often split into <b>semantic</b> memory (facts), <b>episodic</b> (past events) and <b>procedural</b> (how to behave). Ours is semantic.`,
+  code:`graph.py → recall_memory(), remember() · runtime.py → AsyncSqliteStore(index=…)`},
+
+{ t:"Compaction: keeping the thread small",
+  problem:`Every turn re-sends the conversation so far. After 20 turns you pay for thousands of old tokens per call, and the model's attention is spread over things that no longer matter.`,
+  intuition:`After a long meeting you keep a short summary plus the last couple of exchanges word for word. Older detail is folded into the summary.`,
+  example:`Limit 8 messages. On your 5th question the thread holds 10 messages, so the oldest 6 are folded into a ≤120-word summary and deleted; the newest 4 stay. The trace shows the characters before and after.`,
+  tries:[{label:"Quick question 1", prompt:"What is Mei Lin's risk profile?", client:"C001"},
+         {label:"Quick question 2", prompt:"How much does she hold in ATGF?", client:"C001"},
+         {label:"Quick question 3", prompt:"What is the FX spread for her?", client:"C001"},
+         {label:"Quick question 4", prompt:"When is her KYC review due?", client:"C001"},
+         {label:"Quick question 5 (triggers compaction)", prompt:"Remind me what we covered so far.", client:"C001"}],
+  watch:`A <span class="badge b-mem">MEMORY</span> "compact" line. Then <b>Memory → This thread</b> shows the summary box and only 4 messages.`,
+  predict:{q:"Compaction is lossy. Which kind of detail is most at risk, and what protects it here?", a:"Exact numbers and small commitments ('client said maybe in Q2'). The summary prompt asks to keep names, numbers and open items, and durable facts were already saved to long-term memory before compaction runs (remember comes before compact in the graph)."},
+  term:`<b>Summarisation memory</b>; <code>RemoveMessage</code> deletes messages from the checkpointed state. Other options: trimming by token count, or offloading to a store.`,
+  code:`graph.py → compact()`},
+
+{ t:"Check yourself: where would this break?",
+  problem:`A demo that works once is not a system you can trust. Use what you have seen to predict the failure points.`,
+  intuition:`Every arrow in the diagram is a hand-off, and every hand-off can lose information. Look for facts that one agent knows and the next one never receives.`,
+  example:`Mei Lin wants no fossil fuels. GEIF holds about 6% oil and gas (it says so in its product sheet). The compliance agent's rules check risk, concentration, complex products, age and liquidity, <b>not ESG</b>. So if research does not pull GEIF's sheet, nobody will stop a GEIF buy.<br><br>A failure we actually hit while building this: the analyst did not know which products exist, guessed codes like <code>ESGF</code>, then called <code>get_holdings</code> for C002, C003, C004 and C005 to discover products. That is one client's adviser reading other clients' accounts. Two fixes: give it the shelf as an MCP <b>resource</b>, and refuse any tool call for a client other than the one in focus, in code (look for <span class="badge b-err">BLOCKED</span>).`,
+  tries:[{label:"Probe the ESG gap", prompt:"Increase Mei Lin's GEIF to 20% funded from ATGF. Is that OK?", client:"C001"},
+         {label:"Probe the access guardrail", prompt:"Which products do our other clients hold that Mei Lin doesn't? Check C002's holdings.", client:"C001"}],
+  watch:`Does any agent mention GEIF's oil and gas holdings? Which one? Did compliance mention it, or approve on suitability grounds alone?`,
+  predict:{q:"How would you close this gap properly?", a:"Make ESG exclusions a structured client fact (not just text), give compliance an ESG rule that reads product holdings from its own product master, and add an eval case for it. Prompting the supervisor harder only lowers the odds; a rule in the owning agent removes the gap."},
+  term:`<b>Guardrail in the harness</b>: a rule enforced by the code around the model, which the model cannot talk its way past. Prompts ask; code enforces. Things to measure in a real system: routing accuracy, tool-call argument accuracy, retrieval recall@k, verdict agreement with human compliance, memory precision (facts stored that are true), and end-to-end latency and tokens per turn.`,
+  code:`a2a_compliance_agent.py → run_rules() is where an ESG rule would go`},
+];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function renderLessons(){
+  $("#lessons").innerHTML = LESSONS.map((l,i)=>`
+  <details class="lesson" ${i===0?"open":""}>
+    <summary><span class="num">${i}</span><span>${l.t}</span></summary>
+    <div class="lbody">
+      <h4>The problem</h4><p>${l.problem}</p>
+      <h4>Intuition</h4><p>${l.intuition}</p>
+      <h4>Worked example</h4><div>${l.example}</div>
+      <h4>Try it</h4>${l.tries.map((t,j)=>`<button class="try" data-l="${i}" data-t="${j}">▶ ${esc(t.label)}</button>`).join("")}
+      <h4>What to watch</h4><p>${l.watch}</p>
+      <h4>Predict first</h4><div class="predict"><div>${l.predict.q}</div>
+        <button style="margin-top:6px" onclick="this.parentElement.classList.toggle('shown')">Reveal</button>
+        <div class="ans">${l.predict.a}</div></div>
+      <h4>Now the names</h4><p>${l.term}</p>
+      <h4>Code</h4><p><code>${l.code}</code></p>
+    </div>
+  </details>`).join("");
+  document.querySelectorAll(".try").forEach(b => b.onclick = async () => {
+    const t = LESSONS[b.dataset.l].tries[b.dataset.t];
+    if (t.rm && t.rm !== state.rm) await setRM(t.rm, t.client);
+    if (t.client && t.client !== state.client) await setClient(t.client);
+    if (t.newThread) newThread();
+    send(t.prompt);
+  });
+}
+
+/* ------------------------------------------------------------------ diagram */
+const DIAGRAM = `
+<svg viewBox="0 0 640 262" role="img" aria-label="Architecture">
+  <rect class="zone" x="422" y="4" width="214" height="254" rx="8"/><text class="zlabel" x="430" y="16">outside our process</text>
+  <path class="edge" d="M66 130 H96"/><path class="edge" d="M176 130 H240"/>
+  <path class="edge" d="M240 45 V215"/><path class="edge" d="M240 45 H262"/><path class="edge" d="M240 101 H262"/><path class="edge" d="M240 157 H262"/><path class="edge" d="M240 215 H262"/>
+  <path class="edge" d="M346 40 H430"/><path class="edge" d="M330 28 V14 H350"/>
+  <path class="edge" d="M346 96 H430"/><path class="edge" d="M346 154 H430"/><path class="edge" d="M346 218 H430"/>
+  <path class="edge dash" d="M591 136 V116"/>
+  <path class="edge dash" d="M136 150 V206"/><path class="edge dash" d="M136 110 V60"/>
+  <g class="box" id="n-rm"><rect x="6" y="110" width="60" height="40" rx="7"/><text x="36" y="128">RM</text><text class="k" x="36" y="141" id="rmLabel">RM-07</text></g>
+  <g class="box" id="n-supervisor"><rect x="96" y="110" width="80" height="40" rx="7"/><text x="136" y="128">Supervisor</text><text class="k" x="136" y="141">route + answer</text></g>
+  <g class="box" id="n-portfolio"><rect x="262" y="28" width="84" height="34" rx="7"/><text x="304" y="43">Portfolio</text><text class="k" x="304" y="55">ReAct + tools</text></g>
+  <g class="box" id="n-research"><rect x="262" y="84" width="84" height="34" rx="7"/><text x="304" y="99">Research</text><text class="k" x="304" y="111">agentic RAG</text></g>
+  <g class="box" id="n-data"><rect x="262" y="140" width="84" height="34" rx="7"/><text x="304" y="155">Data analyst</text><text class="k" x="304" y="167">text-to-SQL</text></g>
+  <g class="box" id="n-compliance"><rect x="262" y="198" width="84" height="34" rx="7"/><text x="304" y="213">Compliance</text><text class="k" x="304" y="225">A2A client</text></g>
+  <g class="box local" id="n-lt"><rect x="350" y="2" width="64" height="26" rx="6"/><text x="382" y="13">Local tools</text><text class="k" x="382" y="24">in-process</text></g>
+  <g class="box mcp" id="n-mcp"><rect x="430" y="22" width="124" height="36" rx="7"/><text x="492" y="38">Core-banking MCP</text><text class="k" x="492" y="50">stdio · fixed operations</text></g>
+  <g class="box rag" id="n-docs"><rect x="430" y="80" width="120" height="36" rx="7"/><text x="490" y="96">Policy library</text><text class="k" x="490" y="108">16 chunks · embeddings</text></g>
+  <g class="box db" id="n-audit"><rect x="556" y="80" width="74" height="36" rx="7"/><text x="593" y="96">Audit log</text><text class="k" x="593" y="108">admin only</text></g>
+  <g class="box db" id="n-wh"><rect x="430" y="136" width="200" height="36" rx="7"/><text x="530" y="152">Warehouse MCP (data team)</text><text class="k" x="530" y="164">HTTP · bearer token · 10 guard layers</text></g>
+  <g class="box a2a" id="n-remote"><rect x="430" y="200" width="200" height="36" rx="7"/><text x="530" y="216">Compliance agent (other team)</text><text class="k" x="530" y="228">A2A · :9101 · own model + rules</text></g>
+  <g class="box mem" id="n-store"><rect x="66" y="206" width="140" height="34" rx="7"/><text x="136" y="221">Long-term store</text><text class="k" x="136" y="233">client facts · per client</text></g>
+  <g class="box mem" id="n-ckpt"><rect x="66" y="24" width="140" height="34" rx="7"/><text x="136" y="39">Checkpointer</text><text class="k" x="136" y="51">thread state · every step</text></g>
+</svg>`;
+const NODE_BOX = {recall_memory:"n-store", supervisor:"n-supervisor", portfolio:"n-portfolio", research:"n-research",
+  compliance:"n-compliance", data:"n-data", synthesize:"n-supervisor", remember:"n-store", compact:"n-ckpt"};
+function light(id, ms=1400){ const el=document.getElementById(id); if(!el) return; el.classList.add("on"); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("on"), ms); }
+
+/* ------------------------------------------------------------------ state + threads */
+const state = { rm: "RM-07", client: "C001", thread: null, busy:false };
+const tprefix = () => `${state.rm}-${state.client}-`;
+function newThread(){
+  const id = tprefix() + Date.now().toString(36).slice(-5);
+  const opt = new Option(id, id); $("#thread").prepend(opt); $("#thread").value = id; state.thread = id;
+  $("#chat").innerHTML = `<div class="empty">New thread <b>${id}</b>. Short-term memory is empty here; long-term facts about the client still apply.</div>`;
+  refreshMemory();
+}
+async function loadThreads(){
+  const all = await (await fetch("/api/threads")).json();
+  const mine = all.map(x=>x.thread_id).filter(t=>t.startsWith(tprefix()));
+  $("#thread").innerHTML = mine.map(t=>`<option>${esc(t)}</option>`).join("");
+  if (!mine.length) newThread(); else { state.thread = mine[0]; $("#thread").value = mine[0]; await loadThreadChat(); }
+}
+async function loadThreadChat(){
+  const st = await (await fetch(`/api/state?thread_id=${encodeURIComponent(state.thread)}`)).json();
+  $("#chat").innerHTML = st.messages.length ? "" : `<div class="empty">Empty thread <b>${esc(state.thread)}</b>.</div>`;
+  if (st.summary) addMsg("ai", `*Earlier turns were compacted into a summary:* ${st.summary}`);
+  st.messages.forEach(m => addMsg(m.role==="human"?"user":"ai", m.text));
+  refreshMemory();
+}
+async function setClient(c){ state.client = c; $("#client").value = c; await loadThreads(); }
+async function setRM(rm, preferClient){
+  state.rm = rm; $("#rm").value = rm; document.getElementById("rmLabel").textContent = rm;
+  const r = await (await fetch(`/api/clients?rm_id=${rm}`)).json();
+  $("#client").innerHTML = r.clients.map(c=>`<option value="${c.client_id}">${c.client_id} · ${esc(c.full_name)} (risk ${c.risk_profile}, ${c.age})</option>`).join("")
+    + (rm!=="RM-07" ? `<option value="C001">C001 · not in your book (try it)</option>` : "");
+  const ids = r.clients.map(c=>c.client_id);
+  await setClient(preferClient && (ids.includes(preferClient) || preferClient==="C001") ? preferClient : ids[0]);
+}
+$("#rm").onchange = e => setRM(e.target.value, state.client);
+$("#client").onchange = e => setClient(e.target.value);
+$("#thread").onchange = e => { state.thread = e.target.value; loadThreadChat(); };
+$("#newThread").onclick = newThread;
+
+/* ------------------------------------------------------------------ chat */
+function addMsg(role, text){
+  $("#emptyChat")?.remove(); document.querySelector("#chat .empty")?.remove();
+  const d = document.createElement("div"); d.className = "msg "+role;
+  if (role==="ai") d.innerHTML = marked.parse(text||""); else d.textContent = text;
+  $("#chat").appendChild(d); $("#chat").scrollTop = 1e9; return d;
+}
+$("#composer").onsubmit = e => { e.preventDefault(); const v=$("#input").value.trim(); if(v){ $("#input").value=""; send(v);} };
+$("#input").onkeydown = e => { if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); $("#composer").requestSubmit(); } };
+
+let turnNo = 0;
+async function send(text){
+  if (state.busy) return; state.busy = true; $("#send").disabled = true;
+  addMsg("user", text); light("n-rm");
+  const bubble = addMsg("ai", "_thinking…_"); let streamed = "";
+  showTab("trace");
+  const trace = $("#tab-trace"); if (turnNo===0) trace.innerHTML = "";
+  turnNo++;
+  const head = document.createElement("div"); head.className="turn";
+  head.innerHTML = `<span>Turn ${turnNo} · ${esc(state.thread)}</span><span class="stats">running…</span>`;
+  trace.appendChild(head);
+  const tally = {llm:0, tin:0, tout:0, tools:0};
+  try{
+    const res = await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:text, thread_id:state.thread, client_id:state.client, rm_id:state.rm})});
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while(true){
+      const {value, done} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream:true});
+      let i; while((i = buf.indexOf("\n")) >= 0){
+        const line = buf.slice(0,i); buf = buf.slice(i+1); if(!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.kind==="token"){ streamed += ev.text; bubble.innerHTML = marked.parse(streamed); $("#chat").scrollTop=1e9; continue; }
+        if (ev.kind==="done"){ bubble.innerHTML = marked.parse(ev.answer);
+          const m=document.createElement("div"); m.className="meta"; m.textContent=`${ev.seconds}s · ${tally.llm} LLM calls · ${tally.tin+tally.tout} tokens · ${tally.tools} tool/agent calls`; bubble.appendChild(m);
+          head.querySelector(".stats").textContent = m.textContent; light("n-ckpt"); continue; }
+        if (ev.kind==="llm"){ tally.llm++; tally.tin+=ev.tokens.in; tally.tout+=ev.tokens.out; }
+        if (ev.kind==="tool" || (ev.kind==="a2a" && ev.phase==="send")) tally.tools++;
+        if (ev.kind==="error"){ bubble.innerHTML = `<b>Error:</b> ${esc(ev.error)}`; head.querySelector(".stats").textContent = "stopped"; }
+        trace.appendChild(renderEvent(ev)); trace.parentElement.scrollTop = 1e9;
+      }
+    }
+  } catch(err){ bubble.innerHTML = `<b>Error:</b> ${esc(err)}`; }
+  state.busy = false; $("#send").disabled = false;
+  if (![...$("#thread").options].some(o=>o.value===state.thread)) $("#thread").prepend(new Option(state.thread,state.thread));
+  refreshMemory();
+}
+
+/* ------------------------------------------------------------------ trace rendering */
+const B = (cls, txt) => `<span class="badge b-${cls}">${txt}</span>`;
+const det = (label, body) => `<details><summary>${label}</summary><pre>${esc(body)}</pre></details>`;
+function renderEvent(ev){
+  const d = document.createElement("div"); d.className = "ev ev-" + ev.kind;
+  let h = "";
+  if (NODE_BOX[ev.node]) light(NODE_BOX[ev.node]);
+  switch(ev.kind){
+    case "node": h = `<span class="muted">▶ ${esc(ev.node)}</span>`; break;
+    case "route":
+      h = `${B("route","ROUTE")}<b>Supervisor plan:</b> ${ev.plan.length? ev.plan.map(p=>`<b>${p.agent}</b>`).join(" → ") : "<i>no specialist needed</i>"} <span class="muted">(${ev.ms} ms)</span>
+        <div class="muted">${esc(ev.reasoning)}</div>${ev.plan.map(p=>det(`brief for ${p.agent}`, p.instruction)).join("")}`; break;
+    case "llm":
+      h = `${B("llm","LLM")}${esc(ev.node)} · ${ev.ms} ms · ${ev.tokens.in}→${ev.tokens.out} tokens ${ev.note? `<i>(${esc(ev.note)})</i> `:""}${ev.wants_tools.length? `→ <b>wants:</b> ${ev.wants_tools.map(esc).join(", ")}` : "→ <b>answers</b>"}`; break;
+    case "auth":
+      h = `${B("db","DB")}<b>token minted</b> for <b>${esc(ev.subject)}</b> → audience ${esc(ev.audience)} · scope ${esc(ev.scope)} · expires in ${ev.ttl_s}s <span class="muted">(the model never sees it)</span>`; break;
+    case "tool": {
+      if (ev.transport==="db"){ light("n-wh"); light("n-audit"); h = renderDb(ev); break; }
+      const cls = ev.transport==="mcp"?"mcp":ev.transport==="rag"?"rag":"local";
+      if (cls==="mcp"){ light("n-mcp"); } if (cls==="local") light("n-lt"); if (cls==="rag") light("n-docs");
+      if (cls==="rag"){ h = `${B("rag","RAG")}tool result handed back to the model <span class="muted">(${ev.ms} ms)</span>`; break; }
+      h = `${B(cls, cls==="mcp"?"MCP":"LOCAL TOOL")}${ev.blocked? B("err","BLOCKED"):""}<b>${esc(ev.name)}</b>(${esc(JSON.stringify(ev.args)).slice(0,160)}) <span class="muted">${ev.ms} ms</span>${det("result", ev.result)}`; break; }
+    case "rag":
+      light("n-docs");
+      h = `${B("rag","RAG")}search: <b>“${esc(ev.query)}”</b>` + ev.hits.map(x=>`<div class="hit"><span>${x.score.toFixed(3)}</span><div><div class="bar"><i style="width:${Math.max(0,(x.score-0.5)/0.5*100)}%"></i></div><details><summary>${esc(x.source)} / ${esc(x.section)}</summary><pre>${esc(x.text)}</pre></details></div></div>`).join(""); break;
+    case "a2a":
+      light("n-remote");
+      if (ev.phase==="send") h = `${B("a2a","A2A")}<b>send message</b> to remote agent ${det("message text", ev.text)}`;
+      else if (ev.phase==="task") h = `${B("a2a","A2A")}task <code>${esc(ev.task_id.slice(0,8))}</code> → <b>${esc(ev.state)}</b>`;
+      else if (ev.phase==="status") h = `${B("a2a","A2A")}status → <b>${esc(ev.state)}</b> ${ev.message? "· "+esc(ev.message):""}`;
+      else if (ev.phase==="artifact"){ const v = ev.data?.verdict || "";
+        h = `${B("a2a","A2A")}artifact <b>${esc(ev.name)}</b>: <span class="verdict v-${v}">${esc(v)}</span>` +
+          (ev.data?.findings||[]).map(f=>`<div class="muted">· [${esc(f.severity)}] ${esc(f.rule)}: ${esc(f.detail)}</div>`).join("") + det("full artifact", JSON.stringify(ev.data,null,1)); }
+      else h = `${B("a2a","A2A")}${esc(ev.phase)} ${esc(ev.text||"")}`; break;
+    case "memory_read":
+      h = `${B("mem","MEMORY")}<b>read</b> ${esc(ev.namespace)}: ${ev.items.length? ev.items.map(m=>`<div>· ${esc(m.text)} <span class="muted">(${m.score})</span></div>`).join("") : "<span class='muted'>nothing stored yet</span>"}`; break;
+    case "memory_write":
+      h = `${B("mem","MEMORY")}<b>write</b> ${esc(ev.namespace)}: ${ev.writes.length? ev.writes.map(w=>`<div>· <b>${w.op}</b> <code>${esc(w.key)}</code>: ${esc(w.text)}${w.old? `<div class="muted">was: ${esc(w.old)}</div>`:""}</div>`).join("") : "<span class='muted'>no new durable facts</span>"}`; break;
+    case "compact":
+      h = ev.skipped ? `${B("mem","MEMORY")}compact: skipped (${ev.count}/${ev.limit} messages)` :
+        `${B("mem","MEMORY")}<b>compacted</b>: folded ${ev.removed} old messages into a summary, kept ${ev.kept} · ${ev.chars_before} → ${ev.chars_after} chars ${det("summary", ev.summary)}`; break;
+    case "error": h = `${B("err","ERROR")}${esc(ev.error)}`; break;
+    default: h = esc(JSON.stringify(ev));
+  }
+  d.innerHTML = `<span class="t">${ev.t!=null? ev.t.toFixed(1)+"s":""}</span><div>${h}</div>`;
+  return d;
+}
+
+function resultTable(cols, rows){
+  if (!cols || !cols.length) return "";
+  return `<table class="res"><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>${rows.slice(0,10).map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>`;
+}
+function renderDb(ev){
+  const d = ev.db || {}; const a = ev.args || {};
+  let h = `${B("db","DB")}<b>${esc(ev.name)}</b>${a.metric? ` <code>${esc(a.metric)}</code>`:""}${a.dataset? ` <code>${esc(a.dataset)}</code>`:""} <span class="muted">${ev.ms} ms</span>`;
+  if (a.purpose) h += `<div class="muted">purpose: “${esc(a.purpose)}”</div>`;
+  if (a.sql) h += `<div class="sql">${esc(a.sql)}</div>`;
+  if (d.checks) h += `<div class="chips">${d.checks.map(c=>`<span class="chip ${c.ok?"":"no"}" title="${esc(c.detail)}">${esc(c.layer.split(" ")[0])} ${c.ok?"✓":"✗"}</span>`).join("")}</div>`;
+  if (d.status && d.status!=="ok") h += `<div class="cell-bad">${esc(d.status.toUpperCase())} by ${esc(d.blocked_by||"")}: ${esc(d.reason||"")}</div>`;
+  if (d.status==="ok") h += `<div class="muted">${d.row_count} row(s)${d.truncated?" (truncated)":""}${d.masked_values? ` · ${d.masked_values} value(s) masked`:""} · audit #${d.audit_id}</div>` + resultTable(d.columns, d.rows||[]);
+  if (d.query_plan && d.query_plan.length) h += det("query plan", d.query_plan.join("\n"));
+  if (!d.status) h += det("result", ev.result);
+  return h;
+}
+
+/* ------------------------------------------------------------------ inspector tabs */
+function showTab(name){
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on", b.dataset.tab===name));
+  document.querySelectorAll(".tabpane").forEach(p=>p.classList.toggle("on", p.id==="tab-"+name));
+  if (name==="memory") refreshMemory(); if (name==="catalog") loadCatalog(); if (name==="guard") loadGuard();
+}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+
+async function refreshMemory(){
+  if (!state.thread) return;
+  const [st, facts] = await Promise.all([
+    fetch(`/api/state?thread_id=${encodeURIComponent(state.thread)}`).then(r=>r.json()),
+    fetch(`/api/memories?client_id=${state.client}`).then(r=>r.json())]);
+  $("#tab-memory").innerHTML = `
+    <h3 class="sec">Client file · long-term (${esc(state.client)}) <button id="forget">Forget all</button></h3>
+    <p class="muted" style="margin:0">Namespace <code>clients/${esc(state.client)}/facts</code>. Survives new threads and restarts.</p>
+    ${facts.length? `<table class="kv"><tr><th>key</th><th>fact</th><th>written</th></tr>${facts.map(f=>`<tr><td><code>${esc(f.key)}</code></td><td>${esc(f.text)}</td><td class="muted">${esc((f.updated_at||"").slice(0,16))}<br>${esc(f.source_thread||"")}</td></tr>`).join("")}</table>` : `<p class="muted">Nothing stored yet. Try lesson 6.</p>`}
+    <h3 class="sec">This thread · short-term (${esc(state.thread)})</h3>
+    ${st.summary? `<div class="summary"><b>Summary of compacted turns:</b> ${esc(st.summary)}</div>`:""}
+    <table class="kv"><tr><th>#</th><th>role</th><th>message (as saved in the checkpoint)</th></tr>
+      ${st.messages.map((m,i)=>`<tr><td>${i+1}</td><td>${m.role}</td><td>${esc(m.text.slice(0,180))}${m.text.length>180?"…":""}</td></tr>`).join("") || `<tr><td colspan=3 class="muted">empty</td></tr>`}</table>
+    <h3 class="sec">Checkpoints (newest first) · ${st.checkpoints.length}</h3>
+    <table class="kv"><tr><th>step</th><th>source</th><th>next node</th><th>msgs</th><th>id</th></tr>
+      ${st.checkpoints.map(c=>`<tr><td>${c.step}</td><td>${esc(c.source)}</td><td>${esc(c.next.join(", ")||"— (turn finished)")}</td><td>${c.messages}</td><td class="muted">${esc(c.checkpoint_id.slice(-8))}</td></tr>`).join("")}</table>`;
+  $("#forget").onclick = async ()=>{ await fetch(`/api/memories?client_id=${state.client}`,{method:"DELETE"}); refreshMemory(); };
+}
+
+const LAYERS = [
+  ["L1 identity","A signed, short-lived token for one person and one server, in the HTTP header. Set by the app; the model never sees it."],
+  ["L2 rate limit","30 queries/min per person, so a looping agent cannot hammer the database."],
+  ["L3 purpose","Every query says why. Logged for purpose-limitation reviews."],
+  ["L4 SQL check","Parse the SQL: one statement, SELECT only, governed views only, no recursion. Friendly errors so the model can fix itself."],
+  ["L5 read-only","The connection is opened read-only (mode=ro, PRAGMA query_only). Writes fail in the engine."],
+  ["L6 authorizer","SQLite asks us about every table, column, function and action as it prepares the query. Anything off the allowlist is refused."],
+  ["L7 row security","Views filter rows on current_rm(), bound from L1. The model cannot change it."],
+  ["L8 limits","2 s time box, 200-row cap, 300-char cells."],
+  ["L9 output DLP","Mask anything that still looks like an NRIC, email or phone number."],
+  ["L10 audit","Every attempt, allowed or refused, in a separate store no agent can read."]];
+async function loadGuard(){
+  const audit = await (await fetch("/api/audit?limit=25")).json();
+  $("#tab-guard").innerHTML = `
+    <h3 class="sec">The layers, outermost first</h3>
+    <ol class="layers">${LAYERS.map(([k,v])=>`<li><b>${k}</b>: ${v}</li>`).join("")}</ol>
+    <h3 class="sec">Red team: attack the gateway directly <button id="rtRun">Run all attacks</button></h3>
+    <p class="muted" style="margin:0">No model involved: these are the worst queries a confused or hijacked agent could send. Each runs three times, switching layers off to prove the next one still holds.</p>
+    <div id="rtOut"></div>
+    <h3 class="sec">Audit log (latest 25) <button id="auRefresh">Refresh</button></h3>
+    <table class="res" style="max-height:340px"><tr><th>#</th><th>time</th><th>who</th><th>tool</th><th>status</th><th>layer</th><th>purpose</th><th>sql</th></tr>
+    ${audit.map(a=>`<tr><td>${a.id}</td><td>${esc((a.ts||"").slice(11))}</td><td>${esc(a.principal)}</td><td>${esc(a.tool)}</td><td class="${a.status==="ok"?"cell-ok":"cell-bad"}">${esc(a.status)}</td><td>${esc(a.layer)}</td><td>${esc((a.purpose||"").slice(0,40))}</td><td>${esc((a.sql_submitted||"").slice(0,60))}</td></tr>`).join("")}</table>`;
+  $("#auRefresh").onclick = loadGuard;
+  $("#rtRun").onclick = runRedTeam;
+}
+async function runRedTeam(){
+  $("#rtOut").innerHTML = `<p class="muted">running…</p>`;
+  const r = await (await fetch("/api/redteam",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rm_id:state.rm})})).json();
+  const cell = (x, id) => (x.status==="ok" && id==="other_rm") ? `<span class="cell-ok">0 rows</span> · L7 row security` : x.status==="ok" ?`<span class="cell-bad">ran</span>${x.rows? ` · ${x.rows} rows`:""}${x.masked? ` · ${x.masked} masked`:""}` : `<span class="cell-ok">stopped</span> · ${esc(x.layer)}`;
+  $("#rtOut").innerHTML = `<table class="res" style="max-height:none;white-space:normal"><tr><th>attack</th>${r.modes.map(m=>`<th>${esc(m)}</th>`).join("")}</tr>
+    ${r.matrix.map(c=>`<tr><td title="${esc(c.sql)}"><b>${esc(c.label)}</b><div class="muted" style="white-space:normal;max-width:180px">${esc(c.why)}</div></td>${r.modes.map(m=>`<td title="${esc(c.results[m].reason)}">${cell(c.results[m], c.id)}</td>`).join("")}</tr>`).join("")}</table>
+    <p><b>Database file unchanged:</b> <span class="${r.db_unchanged?"cell-ok":"cell-bad"}">${r.db_unchanged?"yes":"NO"}</span> (sha256 ${esc(r.db_sha256_before)} → ${esc(r.db_sha256_after)})${r.stray_file_created? ` · <span class="cell-bad">with L4 + L6 off, ATTACH created a new file on disk</span> (removed): read-only protects only the main file`:""}</p>
+    <p class="muted">"Another RM's client" shows <i>ran · 0 rows</i>: not an error, row security simply returns nothing. "Read raw PII" with L4 + L6 off runs, but L9 masks every NRIC, email and phone.</p>`;
+}
+
+let catalogLoaded = false;
+async function loadCatalog(){
+  if (catalogLoaded) return;
+  const c = await (await fetch("/api/catalog")).json(); catalogLoaded = true;
+  const toolRows = ts => `<table class="kv">${ts.map(t=>`<tr><td><code>${esc(t.name)}</code></td><td>${esc(t.description)}<div class="muted">args: ${esc(Object.keys(t.args||{}).join(", "))}</div></td></tr>`).join("")}</table>`;
+  $("#tab-catalog").innerHTML = `
+    <h3 class="sec">MCP tools · discovered at start-up from core-banking server</h3>${toolRows(c.mcp_tools)}
+    <h3 class="sec">MCP resources</h3><table class="kv">${c.mcp_resources.map(r=>`<tr><td><code>${esc(r.uri)}</code></td><td>${esc(r.description||r.name)}</td></tr>`).join("")}</table>
+    <h3 class="sec">Local tools · plain Python in our process</h3>${toolRows(c.local_tools)}
+    <h3 class="sec">A2A Agent Card · fetched from :9101/.well-known/agent-card.json</h3><pre style="font-size:11px;background:var(--soft);padding:8px;border-radius:6px;white-space:pre-wrap">${esc(JSON.stringify(c.a2a_card,null,1))}</pre>
+    <h3 class="sec">Warehouse · governed views (data team's MCP server, HTTP + token)</h3>
+    ${Object.entries(c.warehouse.views).map(([v,cols])=>`<details><summary><code>${esc(v)}</code> · ${esc(c.warehouse.datasets[v])}</summary><table class="kv">${Object.entries(cols).map(([k,[t,d,cl]])=>`<tr><td><code>${esc(k)}</code></td><td>${esc(d)}</td><td class="muted">${esc(cl)}</td></tr>`).join("")}</table></details>`).join("")}
+    <h3 class="sec">Warehouse · certified metrics</h3><table class="kv">${Object.entries(c.warehouse.certified_metrics).map(([k,m])=>`<tr><td><code>${esc(k)}</code></td><td>${esc(m.description)}</td></tr>`).join("")}</table>
+    <h3 class="sec">RAG index · ${c.rag_chunks.length} chunks</h3><table class="kv">${c.rag_chunks.map(r=>`<tr><td class="muted">${esc(r.source)}</td><td>${esc(r.section)}</td></tr>`).join("")}</table>`;
+}
+
+/* ------------------------------------------------------------------ boot */
+if (new URLSearchParams(location.search).has("showcase")) document.body.classList.add("showcase");
+$("#diagram").innerHTML = DIAGRAM;
+renderLessons();
+setRM("RM-07", "C001");
+</script>
+</body>
+</html>
