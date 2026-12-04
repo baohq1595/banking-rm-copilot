@@ -32,8 +32,11 @@ select,button{background:var(--soft);border:1px solid var(--line);border-radius:
 button{cursor:pointer} button:hover{border-color:var(--accent)}
 button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .spacer{flex:1}
-main{display:grid;grid-template-columns:330px minmax(380px,1fr) minmax(380px,1.05fr);gap:12px;padding:12px;height:calc(100vh - 54px)}
-@media (max-width:1100px){ main{grid-template-columns:1fr;height:auto} }
+/* panels fill whatever height the header leaves (it wraps to two lines on narrower windows) */
+body{height:100vh;display:flex;flex-direction:column}
+header{flex:none}
+main{display:grid;grid-template-columns:330px minmax(380px,1fr) minmax(380px,1.05fr);gap:12px;padding:12px;flex:1;min-height:0}
+@media (max-width:1100px){ body{height:auto;display:block} main{grid-template-columns:1fr} }
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0;padding:10px 12px;border-bottom:1px solid var(--line)}
 .scroll{overflow:auto;min-height:0;flex:1}
@@ -124,7 +127,8 @@ h3.sec{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--
 .legend{display:flex;flex-wrap:wrap;gap:4px;padding:6px 12px;border-bottom:1px solid var(--line)}
 /* showcase mode (?showcase=1): chat + trace only, panels grow to full height for screenshots */
 body.showcase #lessonsPanel, body.showcase #diagram, body.showcase .ev-node, body.showcase h1 .sub{display:none}
-body.showcase main{grid-template-columns:minmax(420px,1fr) minmax(440px,1.1fr);height:auto;align-items:start}
+body.showcase{height:auto;display:block}
+body.showcase main{grid-template-columns:minmax(420px,1fr) minmax(440px,1.1fr);align-items:start}
 body.showcase .panel, body.showcase .scroll, body.showcase #chat{overflow:visible}
 body.showcase #chat{min-height:420px}
 body.showcase .ev{grid-template-columns:42px minmax(0,1fr)}
