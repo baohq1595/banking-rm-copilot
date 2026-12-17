@@ -258,6 +258,25 @@ All settings come from `.env` or the environment; see `.env.example`. You can ch
 | `rag.py`, `local_tools.py` | Policy search and local tools |
 | `tests/`, `redteam.py` | Safety tests and attack cases |
 | `tools/capture_showcases.py` | Re-runs the showcases and saves the screenshots |
+| `docs/policy-knowledge-pipeline.html` | Design note: keeping the agents' policy knowledge current |
+
+## Design note: policy knowledge pipeline
+
+[`docs/policy-knowledge-pipeline.html`](docs/policy-knowledge-pipeline.html) (open it in a browser)
+covers how to keep an agent's policy knowledge current when a bank's policies are spread across
+Confluence, SharePoint, shared drives and regulator notices. In short:
+
+- **Register, don't migrate.** A registry names one owner and one authoritative source per policy;
+  unregistered copies are never ingested.
+- **Supersede, never overwrite.** Every chunk carries its version and effective dates, so the agent
+  applies a policy only from the day it takes effect and any past answer can be traced to the exact
+  text it used.
+- **Release the index like code.** Changes build a staged index that must pass an evaluation gate and
+  the owner's sign-off; going live, and rolling back, is a pointer switch.
+- **Keep deciding numbers out of RAG.** Limits and thresholds live in versioned configuration linked
+  to the policy section they come from, with a test that fails if the two drift apart.
+
+It also shows how the design applies to this copilot, including the gaps it would close in `rag.py`.
 
 ## License
 

@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Policy knowledge pipeline</title>
+<meta name="claude:search" content="A design document for keeping an AI agent's policy knowledge in sync with scattered bank policy documents. It covers a policy registry, an ingestion pipeline, versioned indexes with effective dates, a release gate with evaluation diffs, and decision rules linked to policy sections. Laid out as a technical design doc with architecture diagrams, schemas and an operating model.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#221f1c);--ink:light-dark(#111111,#f1ede6);
+ --muted:light-dark(#57524c,#b3aca2);--line:light-dark(#cfcac2,#3a3530);--acc:light-dark(#c8371e,#ec6a50);
+ --soft:light-dark(#f4f1ec,#2a2622);--accsoft:light-dark(#f6e0da,#3b211b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,50px);line-height:1.05;margin:0 0 14px;font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 12px;font-weight:700}
+h3{font-size:19px;margin:22px 0 6px}
+p{margin:8px 0;max-width:74ch}
+.lede{font-size:clamp(17px,1.8vw,20px);max-width:70ch}
+.muted{color:var(--muted)}
+.hero{background:var(--panel);border-bottom:1px solid var(--line)}
+.must{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin:18px 0 22px}
+.must div{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.must b{display:block;font-size:17px;margin-bottom:2px}
+.nav{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);background:var(--bg);border-bottom:1px solid var(--line)}
+.nav a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
+.nav a:hover,.nav a:focus-visible{border-color:var(--acc);outline:none}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:5}}
+section.band:nth-of-type(even){background:var(--panel)}
+figure{margin:18px 0}
+.fig{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+section.band:nth-of-type(even) .fig{background:var(--soft)}
+.fig svg{display:block;width:100%;height:auto;min-width:760px;color:var(--ink)}
+figcaption{font-size:14.5px;color:var(--muted);margin-top:8px;max-width:90ch}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:12px 0}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:700;border-bottom:2px solid var(--ink)}
+td code,p code,li code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13.5px;background:var(--soft);padding:1px 5px;border-radius:4px}
+.codebox{position:relative;margin:12px 0}
+pre{background:#1d1a17;color:#efe9df;border-radius:10px;padding:14px 16px;font:13.5px/1.55 "JetBrains Mono",ui-monospace,monospace;margin:0}
+.copy{position:absolute;top:8px;right:8px;font:14px "Schibsted Grotesk",sans-serif;background:#36312b;color:#efe9df;border:1px solid #5a534a;border-radius:6px;min-height:36px;padding:4px 12px;cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--acc)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:22px}
+ul,ol{padding-left:22px;max-width:76ch}li{margin:4px 0}
+.steps{display:grid;gap:10px;margin:14px 0}
+.steps div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+section.band:nth-of-type(even) .steps div{background:var(--soft)}
+.steps b{color:var(--acc)}
+@media(max-width:600px){.steps div{grid-template-columns:1fr;gap:2px}}
+.key{color:var(--acc);font-weight:700}
+.callout{border-left:4px solid var(--acc);background:var(--accsoft);padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0;max-width:80ch}
+footer{font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero"><div class="wrap">
+ <p class="muted">Design note · keeping an agent's policy knowledge current when policies live everywhere</p>
+ <h1>Policy knowledge pipeline</h1>
+ <p class="lede">Treat the agent's policy knowledge as a <b>versioned release</b>, not a folder that gets re-indexed. Every policy is registered with one owner and one authoritative source. Every change flows through one pipeline into a staged index, passes an eval gate that the owner signs off, and goes live by an atomic switch. Rules that <i>decide</i> (limits, thresholds) live in versioned config linked to the policy section they come from, so the text and the code cannot drift apart.</p>
+ <div class="must">
+  <div><b>Register, don't migrate</b>Policies stay where they are. A registry says which copy is authoritative and who owns it.</div>
+  <div><b>Supersede, never overwrite</b>Every chunk carries version and effective dates. Old versions stay for audit.</div>
+  <div><b>Gate on behaviour</b>The owner approves the diff in the agent's answers, not the raw text.</div>
+  <div><b>Rules out of RAG</b>Numbers that decide outcomes are config, linked to their section and tested against it.</div>
+ </div>
+ <figure>
+  <div class="fig">
+  <svg viewBox="0 0 1120 540" role="img" aria-label="Architecture: registered sources flow through connectors, change detection, parsing, chunking and embedding into a staged index; a release gate with checks, eval diff and owner approval publishes it by switching the live alias; the agent retrieves with date, access and authority filters; gaps and conflicts feed a dashboard back to owners; decision rules are versioned config linked to policy sections.">
+   <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker>
+   </defs>
+   <g font-family="Schibsted Grotesk, sans-serif" font-size="13" fill="currentColor">
+    <!-- registry -->
+    <rect x="210" y="14" width="890" height="56" rx="8" fill="var(--accsoft)" stroke="var(--acc)" stroke-width="1.5"/>
+    <text x="230" y="38" font-weight="700" font-size="14.5">Policy registry</text>
+    <text x="230" y="58">one row per policy: owner · authoritative source · version · effective from/to · authority level · jurisdiction · access groups · review due</text>
+    <!-- sources -->
+    <text x="16" y="96" font-weight="700">Sources (as they are)</text>
+    <g stroke="currentColor" fill="none">
+     <rect x="16" y="108" width="160" height="36" rx="6"/><rect x="16" y="152" width="160" height="36" rx="6"/>
+     <rect x="16" y="196" width="160" height="36" rx="6"/><rect x="16" y="240" width="160" height="36" rx="6"/>
+     <rect x="16" y="284" width="160" height="36" rx="6"/>
+     <rect x="16" y="350" width="160" height="52" rx="6" stroke-dasharray="4 4" opacity=".55"/>
+    </g>
+    <text x="28" y="131">Confluence pages</text><text x="28" y="175">SharePoint / OneDrive</text>
+    <text x="28" y="219">Google Drive</text><text x="28" y="263">Intranet PDFs</text><text x="28" y="307">Regulator notices</text>
+    <g opacity=".6"><text x="28" y="372">Copies on shared drives</text><text x="28" y="391" font-size="12">not registered → ignored</text></g>
+    <g stroke="currentColor" fill="none">
+     <path d="M176 126 H194 M176 170 H194 M176 214 H194 M176 258 H194 M176 302 H194 M194 126 V302"/>
+     <path d="M194 185 H216" marker-end="url(#a1)"/>
+    </g>
+    <!-- row 1 stages -->
+    <g stroke="currentColor" fill="var(--panel)">
+     <rect x="220" y="150" width="122" height="72" rx="8"/><rect x="366" y="150" width="122" height="72" rx="8"/>
+     <rect x="512" y="150" width="122" height="72" rx="8"/><rect x="658" y="150" width="122" height="72" rx="8"/>
+     <rect x="804" y="150" width="122" height="72" rx="8"/>
+     <rect x="950" y="150" width="150" height="72" rx="8" stroke-dasharray="5 4"/>
+    </g>
+    <g text-anchor="middle">
+     <text x="281" y="180" font-weight="700">Connectors</text><text x="281" y="200" font-size="12">one per system</text>
+     <text x="427" y="180" font-weight="700">Change detect</text><text x="427" y="200" font-size="12">push or poll + hash</text>
+     <text x="573" y="180" font-weight="700">Parse + normalise</text><text x="573" y="200" font-size="12">→ markdown + tables</text>
+     <text x="719" y="180" font-weight="700">Chunk + tag</text><text x="719" y="200" font-size="12">by section + tags</text>
+     <text x="865" y="180" font-weight="700">Embed</text><text x="865" y="200" font-size="12">key: text + model</text>
+     <text x="1025" y="180" font-weight="700">Staging index v43</text><text x="1025" y="200" font-size="12">immutable build</text>
+    </g>
+    <g stroke="currentColor" fill="none" marker-end="url(#a1)">
+     <path d="M342 186 H362"/><path d="M488 186 H508"/><path d="M634 186 H654"/><path d="M780 186 H800"/><path d="M926 186 H946"/>
+    </g>
+    <!-- registry feeds -->
+    <g stroke="var(--acc)" fill="none" stroke-dasharray="4 3" marker-end="url(#a2)">
+     <path d="M427 70 V146"/><path d="M719 70 V146"/><path d="M1060 70 V146"/>
+    </g>
+    <g fill="var(--acc)" font-size="12"><text x="433" y="112">which sources</text><text x="725" y="112">metadata</text><text x="1066" y="112">owner</text></g>
+    <!-- row 2 -->
+    <path d="M1025 222 V300" stroke="currentColor" marker-end="url(#a1)"/>
+    <rect x="930" y="304" width="170" height="94" rx="8" fill="var(--accsoft)" stroke="var(--acc)" stroke-width="2"/>
+    <g text-anchor="middle"><text x="1015" y="330" font-weight="700">Release gate</text>
+     <text x="1015" y="350" font-size="12">automatic checks</text><text x="1015" y="367" font-size="12">eval diff: live vs staged</text><text x="1015" y="384" font-size="12">owner sign-off</text></g>
+    <path d="M930 340 H866" stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#a2)"/>
+    <text x="872" y="332" fill="var(--acc)" font-size="12">approve</text>
+    <g stroke="currentColor" fill="var(--panel)">
+     <rect x="744" y="304" width="118" height="94" rx="8"/><rect x="584" y="304" width="132" height="94" rx="8"/>
+     <rect x="404" y="304" width="152" height="94" rx="8"/><rect x="220" y="304" width="156" height="94" rx="8"/>
+    </g>
+    <g text-anchor="middle">
+     <text x="803" y="334" font-weight="700">Publish</text><text x="803" y="354" font-size="12">alias live → v43</text><text x="803" y="371" font-size="12">rollback = repoint</text>
+     <text x="650" y="334" font-weight="700">Live index</text><text x="650" y="354" font-size="12">all versions kept,</text><text x="650" y="371" font-size="12">superseded flagged</text>
+     <text x="480" y="334" font-weight="700">Agent retrieval</text><text x="480" y="354" font-size="12">filters: date,</text><text x="480" y="371" font-size="12">access, region</text><text x="480" y="388" font-size="12">cite policy@version</text>
+     <text x="298" y="334" font-weight="700">Ops dashboard</text><text x="298" y="354" font-size="12">staleness · gaps</text><text x="298" y="371" font-size="12">conflicts · overdue</text>
+    </g>
+    <g stroke="currentColor" fill="none" marker-end="url(#a1)"><path d="M744 351 H720"/><path d="M584 351 H560"/><path d="M404 351 H380"/></g>
+    <path d="M1015 398 V420 H298 V402" stroke="currentColor" fill="none" stroke-dasharray="3 3" opacity=".7" marker-end="url(#a1)"/>
+    <text x="640" y="415" font-size="12" text-anchor="middle" opacity=".8">rejects and conflicts → owner's queue</text>
+    <!-- rules row -->
+    <rect x="584" y="452" width="516" height="70" rx="8" fill="var(--panel)" stroke="currentColor"/>
+    <text x="600" y="478" font-weight="700">Decision rules (versioned config)</text>
+    <text x="600" y="500" font-size="12">R2 concentration ↔ POL-SUIT-001 §2 · change to §2 opens a review on R2</text>
+    <rect x="404" y="452" width="152" height="70" rx="8" fill="var(--panel)" stroke="currentColor"/>
+    <g text-anchor="middle"><text x="480" y="480" font-weight="700">Compliance agent</text><text x="480" y="500" font-size="12">run_rules(config)</text></g>
+    <path d="M584 487 H560" stroke="currentColor" marker-end="url(#a1)"/>
+    <path d="M1015 398 V448" stroke="var(--acc)" stroke-dasharray="4 3" fill="none" marker-end="url(#a2)"/>
+    <text x="1022" y="440" fill="var(--acc)" font-size="12">consistency test</text>
+   </g>
+  </svg>
+  </div>
+  <figcaption>One pipeline for every source. Only registered, authoritative sources enter. Nothing reaches the agent without passing the gate, and going live is a pointer switch, so rollback is instant. Examples throughout use the copilot's fictional Harbour Private Bank.</figcaption>
+ </figure>
+</div></header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#problem">Problem</a><a href="#registry">Registry</a><a href="#model">Data model</a><a href="#pipeline">Pipeline</a>
+ <a href="#time">Versions &amp; time</a><a href="#retrieval">Retrieval</a><a href="#gate">Release gate</a><a href="#rules">Decision rules</a>
+ <a href="#conflicts">Conflicts</a><a href="#ops">Operating model</a><a href="#rollout">Rollout</a><a href="#copilot">Applied to the copilot</a><a href="#risks">Risks</a>
+</nav>
+
+<section class="band" id="problem"><div class="wrap">
+ <h2>Scattered policies fail in six predictable ways</h2>
+ <p>Re-indexing a folder every night fixes none of these. Each design choice below exists to close one of them.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Failure</th><th>What it looks like</th><th>Closed by</th></tr></thead>
+  <tbody>
+   <tr><td><b>Stale copy wins</b></td><td>A 2024 PDF on a shared drive says 25%; the live Confluence page says 20%. Search returns the PDF.</td><td>Registry: one authoritative source per policy; unregistered copies never ingested</td></tr>
+   <tr><td><b>Silent staleness</b></td><td>The owner edits the page; nobody re-indexes for three weeks.</td><td>Change detection + staleness SLA on the dashboard</td></tr>
+   <tr><td><b>Wrong date</b></td><td>v4.3 is approved on 15 Dec but effective 1 Jan; the agent applies it early, or late.</td><td>Effective dates on every chunk, filtered at query time</td></tr>
+   <tr><td><b>Conflicting layers</b></td><td>Group policy and a local procedure disagree; the agent quotes whichever scored higher.</td><td>Authority level in the registry; precedence at retrieval; conflict queue</td></tr>
+   <tr><td><b>Rule drift</b></td><td>The document says 15%, the compliance code still enforces 20%.</td><td>Rules as config linked to sections; consistency test in the gate</td></tr>
+   <tr><td><b>No audit trail</b></td><td>"What did the agent know when it advised this client on 3 Dec?" Nobody can say.</td><td>Immutable index versions; every answer logs chunk ids at their versions</td></tr>
+  </tbody>
+ </table></div>
+ <h3>Goals and non-goals</h3>
+ <div class="grid2">
+  <ul><li><b>Freshness:</b> an approved change is live within 1 business day; a regulator-driven change within hours.</li>
+   <li><b>Point-in-time audit:</b> any past answer can be traced to the exact text the agent saw.</li>
+   <li><b>No regression ships unseen:</b> every behaviour change is reviewed by its owner.</li>
+   <li><b>Access preserved:</b> a person retrieves only what they could open in the source.</li></ul>
+  <ul class="muted"><li>Not a document-management migration. Sources stay where they are.</li>
+   <li>Not authoring. Owners still write policies in their own tools.</li>
+   <li>Not the agent's reasoning. This design governs what it knows, not how it uses it.</li></ul>
+ </div>
+</div></section>
+
+<section class="band" id="registry"><div class="wrap">
+ <h2>The registry is the real fix: one owner and one source per policy</h2>
+ <p>Scattered documents are an ownership problem before they are a storage problem. The registry is a small table, owned by knowledge ops and filled in by policy owners. The pipeline refuses to ingest anything without a row.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Field</th><th>Type</th><th>Example</th><th>Used for</th></tr></thead>
+  <tbody>
+   <tr><td><code>policy_id</code></td><td>string, stable</td><td>POL-SUIT-001</td><td>Joins chunks, rules and evals across versions</td></tr>
+   <tr><td><code>source</code></td><td>system + locator</td><td>confluence:page/123456</td><td>The only copy ingested</td></tr>
+   <tr><td><code>owner</code></td><td>person + team</td><td>Head of Wealth Compliance</td><td>Approves gate diffs, receives gaps and conflicts</td></tr>
+   <tr><td><code>version</code></td><td>string</td><td>4.3</td><td>Citations, audit</td></tr>
+   <tr><td><code>effective_from / to</code></td><td>date</td><td>2027-01-01 / null</td><td>Query-time filter</td></tr>
+   <tr><td><code>authority</code></td><td>enum</td><td>regulation &gt; group policy &gt; local procedure &gt; desk guidance</td><td>Precedence when texts conflict</td></tr>
+   <tr><td><code>jurisdiction, segment</code></td><td>tags</td><td>SG · private bank</td><td>Query-time filter</td></tr>
+   <tr><td><code>access_groups</code></td><td>list</td><td>all-RMs</td><td>Pre-filter by the user's groups</td></tr>
+   <tr><td><code>review_due</code></td><td>date</td><td>2027-12-01</td><td>Overdue list on the dashboard</td></tr>
+   <tr><td><code>linked_rules</code></td><td>list</td><td>R1, R2, R2b</td><td>Opens a rule review when a linked section changes</td></tr>
+  </tbody>
+ </table></div>
+ <p>Start it as a reviewed YAML file in git, so changes to the registry itself have history and approval. Move it into a database only when it outgrows that.</p>
+</div></section>
+
+<section class="band" id="model"><div class="wrap">
+ <h2>Chunks are immutable records, superseded rather than replaced</h2>
+ <p>Each chunk is one section of one version of one policy, with everything retrieval and audit need. A new version adds new chunks and stamps the old ones; nothing is deleted.</p>
+ <div class="codebox"><button class="copy" type="button">Copy</button><pre><code>{
+  "chunk_id":       "POL-SUIT-001@4.3#s2",
+  "policy_id":      "POL-SUIT-001",
+  "version":        "4.3",
+  "section_path":   ["Investment Suitability Policy", "2. Concentration limits"],
+  "text":           "[Investment Suitability Policy v4.3 / 2. Concentration limits]\nNo single product may exceed ...",
+  "content_hash":   "sha256:9f2c…",
+  "effective_from": "2027-01-01",
+  "effective_to":   null,
+  "superseded_by":  null,
+  "authority":      "group_policy",
+  "jurisdiction":   ["SG"],
+  "access_groups":  ["all-RMs"],
+  "linked_rules":   ["R2", "R2b"],
+  "embedding":      { "model": "gemini-embedding-001", "dims": 768, "task": "RETRIEVAL_DOCUMENT" },
+  "ingested_at":    "2026-12-15T10:02:11+08:00",
+  "index_build":    "policy-idx-v43"
+}</code></pre></div>
+ <ul>
+  <li><b>Index builds are immutable.</b> <code>policy-idx-v43</code> is built once and never edited. A <code>live</code> alias points at one build (an index alias in OpenSearch or Elasticsearch, or a pointer row with pgvector).</li>
+  <li><b>Answer log.</b> Every agent answer records the index build and the chunk ids it retrieved. Together with immutable builds, that reconstructs exactly what the agent saw.</li>
+  <li><b>Withdrawal without a rebuild.</b> A tombstone list of <code>policy_id</code>s, applied as a query-time filter, takes a policy out of answers in seconds. Use it for an urgent recall; follow with a proper release.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="pipeline"><div class="wrap">
+ <h2>One pipeline, idempotent at every stage</h2>
+ <p>Connectors differ per source; everything after normalisation is shared. Every stage is keyed by content hash, so a rerun on unchanged input does nothing.</p>
+ <div class="steps">
+  <div><b>Detect</b><span>Use the source's push signal where it exists (Confluence webhooks, Microsoft Graph change notifications, Google Drive <code>changes.watch</code>); otherwise poll with delta tokens or ETag/last-modified. Compare the content hash with the last ingested version, so cosmetic saves that change nothing are skipped. Only registered sources are watched.</span></div>
+  <div><b>Parse + normalise</b><span>Convert to markdown with the heading tree intact. PDFs go through a layout-aware parser that keeps tables as tables; a scanned page is flagged for review instead of silently OCR'd. Attach registry metadata here.</span></div>
+  <div><b>Chunk + tag</b><span>Split by section, so a rule and its exception stay together. Oversized sections split on paragraphs with the section path repeated as a prefix. Table rows keep their header row. Tag each chunk with the registry fields.</span></div>
+  <div><b>Embed</b><span>Cache by <code>hash(text + model + dims + task)</code>, never by text alone, so a model change can't quietly mix vectors from two models. Unchanged sections reuse their vectors.</span></div>
+  <div><b>Stage</b><span>Write a new immutable build: all live chunks, plus the new version's chunks, with the old ones stamped <code>effective_to</code> and <code>superseded_by</code>.</span></div>
+  <div><b>Gate</b><span>Automatic checks, the eval diff, rule consistency, then the owner's approval. Covered in its own section below.</span></div>
+  <div><b>Publish</b><span>Repoint the <code>live</code> alias. Notify the owner and subscribers with what changed in the agent's answers. Rollback is repointing to the previous build.</span></div>
+ </div>
+</div></section>
+
+<section class="band" id="time"><div class="wrap">
+ <h2>Effective dates are applied when the question is asked, not when the index is built</h2>
+ <p>An approved policy can be loaded weeks early and stay invisible until its date. Nobody has to publish at midnight, and a past date can still be queried for audit.</p>
+ <figure><div class="fig">
+  <svg viewBox="0 0 900 210" role="img" aria-label="Timeline: v4.2 is live until 31 December. v4.3 is approved and loaded on 15 December but scheduled until 1 January. A query on 20 December sees v4.2; a query on 2 January sees v4.3.">
+   <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+   <g font-family="Schibsted Grotesk, sans-serif" font-size="13" fill="currentColor">
+    <rect x="60" y="34" width="604" height="26" rx="4" fill="currentColor" opacity=".16"/>
+    <text x="72" y="52" font-weight="700">v4.2 live</text>
+    <rect x="333" y="70" width="331" height="26" rx="4" fill="none" stroke="var(--acc)" stroke-dasharray="5 4"/>
+    <text x="345" y="88" fill="var(--acc)">v4.3 approved, loaded, not yet effective</text>
+    <rect x="664" y="70" width="176" height="26" rx="4" fill="var(--acc)"/>
+    <text x="676" y="88" fill="#fff" font-weight="700">v4.3 live</text>
+    <line x1="60" y1="124" x2="850" y2="124" stroke="currentColor" marker-end="url(#a3)"/>
+    <g stroke="currentColor"><line x1="60" y1="119" x2="60" y2="129"/><line x1="333" y1="119" x2="333" y2="129"/><line x1="664" y1="119" x2="664" y2="129"/></g>
+    <g text-anchor="middle" font-size="12.5"><text x="60" y="146">1 Dec</text><text x="333" y="146">15 Dec · approved</text><text x="664" y="146">1 Jan · effective</text></g>
+    <g stroke="var(--acc)" stroke-width="1.5" stroke-dasharray="2 3"><line x1="430" y1="26" x2="430" y2="166"/><line x1="700" y1="26" x2="700" y2="166"/></g>
+    <g font-size="12.5" text-anchor="middle"><text x="430" y="184">question on 20 Dec</text><text x="430" y="200" font-weight="700">→ answers from v4.2</text>
+     <text x="760" y="184">question on 2 Jan</text><text x="760" y="200" font-weight="700">→ answers from v4.3</text></g>
+   </g>
+  </svg></div>
+  <figcaption>Both versions sit in the same index. The filter <code>effective_from ≤ as_of_date &lt; effective_to</code> decides which one is visible. <code>as_of_date</code> is today for live questions, or a past date for an audit replay.</figcaption>
+ </figure>
+ <p>A policy moves through these states, each recorded in the registry: <b>draft</b> in its source → <b>staged</b> in a build → <b>approved</b> at the gate → <b>scheduled</b> until effective → <b>live</b> → <b>superseded</b> by the next version → <b>retired</b> when withdrawn with no successor.</p>
+</div></section>
+
+<section class="band" id="retrieval"><div class="wrap">
+ <h2>Retrieval filters first, then ranks, then prefers higher authority</h2>
+ <ol>
+  <li><b>Pre-filter</b> on metadata, before any similarity search: effective at <code>as_of_date</code>, not tombstoned, jurisdiction and segment match, <code>access_groups</code> intersect the user's groups. The groups come from the user's verified token, the same way the warehouse gets the RM's identity, never from the model.</li>
+  <li><b>Hybrid search</b>: BM25 over the text plus vector similarity, merged (for example with reciprocal rank fusion). Keywords catch exact codes like <code>SN-AUTO-27</code>; vectors catch paraphrases.</li>
+  <li><b>Rerank</b> the top 20 to 30 with a cross-encoder or an LLM, then apply a small authority boost. When two retrieved chunks state different values for the same requirement, the higher authority wins, then the newer version. Both are shown to the agent, marked, so it can say "local procedure differs; group policy applies".</li>
+  <li><b>Threshold</b>: if nothing clears the reranker's relevance cut-off, return nothing and let the agent say "not in the documents". The cosine scores in the copilot's RAG show why raw similarity can't be the cut-off: an unrelated question still scored 0.52 to 0.58.</li>
+  <li><b>Cite as <code>policy_id@version §section</code></b>, so the RM can open the exact source and an auditor can match it to the answer log.</li>
+ </ol>
+</div></section>
+
+<section class="band" id="gate"><div class="wrap">
+ <h2>The gate checks behaviour, and the owner approves the diff</h2>
+ <p>Re-indexing proves the pipeline ran. It does not prove the agent now answers correctly. The gate runs the same questions against the live build and the staged build and shows the owner what changed.</p>
+ <figure><div class="fig">
+  <svg viewBox="0 0 900 250" role="img" aria-label="Release gate: the golden questions for the changed policy run against the live build and the staged build; a diff of answers and citations, plus automatic checks and the rule consistency test, goes to the owner, who approves to publish or rejects back to the source.">
+   <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker></defs>
+   <g font-family="Schibsted Grotesk, sans-serif" font-size="13" fill="currentColor">
+    <g stroke="currentColor" fill="var(--panel)">
+     <rect x="16" y="86" width="150" height="70" rx="8"/>
+     <rect x="216" y="30" width="170" height="60" rx="8"/><rect x="216" y="150" width="170" height="60" rx="8"/>
+     <rect x="436" y="80" width="200" height="82" rx="8"/>
+    </g>
+    <rect x="686" y="80" width="198" height="82" rx="8" fill="var(--accsoft)" stroke="var(--acc)" stroke-width="2"/>
+    <g text-anchor="middle">
+     <text x="91" y="114" font-weight="700">Golden set</text><text x="91" y="134" font-size="12">questions for POL-SUIT-001</text>
+     <text x="301" y="56" font-weight="700">Agent on live v42</text><text x="301" y="74" font-size="12">today's answers</text>
+     <text x="301" y="176" font-weight="700">Agent on staged v43</text><text x="301" y="194" font-size="12">tomorrow's answers</text>
+     <text x="536" y="106" font-weight="700">Behaviour diff</text><text x="536" y="126" font-size="12">6 answers changed</text><text x="536" y="143" font-size="12">2 citations moved · 0 unexpected</text>
+     <text x="785" y="110" font-weight="700">Owner decides</text><text x="785" y="130" font-size="12">approve → publish</text><text x="785" y="147" font-size="12">reject → fix the source</text>
+    </g>
+    <g stroke="currentColor" fill="none" marker-end="url(#a4)">
+     <path d="M166 110 L212 64"/><path d="M166 132 L212 176"/><path d="M386 62 L432 104"/><path d="M386 178 L432 140"/>
+    </g>
+    <path d="M636 121 H682" stroke="var(--acc)" stroke-width="2" marker-end="url(#a5)"/>
+    <rect x="436" y="196" width="448" height="40" rx="8" fill="none" stroke="currentColor" stroke-dasharray="4 4"/>
+    <text x="452" y="221" font-size="12.5">also in the pack: automatic checks · rule consistency test · new conflicts found</text>
+   </g>
+  </svg></div>
+  <figcaption>The owner reviews six changed answers, not a 40-page document diff. "Unexpected" means a changed answer for a question the owner didn't mark as affected, which blocks the release until someone explains it.</figcaption>
+ </figure>
+ <div class="grid2">
+  <div>
+   <h3>Automatic checks (block on failure)</h3>
+   <ul>
+    <li>Parse quality: no empty chunks; table count and heading count match the source; text length within ±20% of the previous version unless flagged.</li>
+    <li>Registry complete: owner, effective date and authority set.</li>
+    <li>No two <i>authoritative</i> chunks state different values for the same requirement (see conflicts).</li>
+    <li>Rule consistency: each linked rule's value still matches its section.</li>
+    <li>No secrets or personal data in the text (DLP scan).</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Golden set and metrics</h3>
+   <ul>
+    <li>About 30 questions per important policy, written with the owner: question → expected section → key facts.</li>
+    <li><b>Retrieval:</b> expected section in the top k (recall@k).</li>
+    <li><b>Answer:</b> key-fact match, with an LLM judge for paraphrase.</li>
+    <li><b>Citation:</b> every cited <code>policy@version</code> exists and is effective.</li>
+    <li>Each change adds or updates golden questions for what it changed, so the set grows with the policies.</li>
+   </ul>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="rules"><div class="wrap">
+ <h2>Numbers that decide outcomes are config, linked to the text they come from</h2>
+ <p>RAG is for explaining and citing. A limit that approves or rejects a trade has to be exact and repeatable, so it lives in versioned config that the deciding code reads. The link to the policy section makes a text change trigger a rule review, and a test keeps both saying the same thing.</p>
+ <figure><div class="fig">
+  <svg viewBox="0 0 900 220" role="img" aria-label="Rule linkage: section 2 of the suitability policy is linked to rule R2 in the rule config; the compliance agent reads the config; a change to section 2 opens a review on R2, and a consistency test checks that both state the same limit.">
+   <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker></defs>
+   <g font-family="Schibsted Grotesk, sans-serif" font-size="13" fill="currentColor">
+    <g stroke="currentColor" fill="var(--panel)"><rect x="16" y="40" width="250" height="110" rx="8"/><rect x="340" y="40" width="230" height="110" rx="8"/><rect x="644" y="40" width="240" height="110" rx="8"/></g>
+    <text x="32" y="66" font-weight="700">POL-SUIT-001 §2</text><text x="32" y="88" font-size="12">"Risk profile 1–2: 20% per product</text><text x="32" y="106" font-size="12">… cash, MMF, IG bond funds up</text><text x="32" y="124" font-size="12">to 60%"</text>
+    <text x="356" y="66" font-weight="700">rules.yaml · R2</text><text x="356" y="88" font-size="12">conservative_cap: 20</text><text x="356" y="106" font-size="12">low_risk_fund_cap: 60</text><text x="356" y="124" font-size="12">source: POL-SUIT-001@4.2 §2</text>
+    <text x="660" y="66" font-weight="700">Compliance agent</text><text x="660" y="88" font-size="12">run_rules() reads the config,</text><text x="660" y="106" font-size="12">never a number in code</text>
+    <path d="M266 95 H336" stroke="currentColor" marker-start="url(#a6)" marker-end="url(#a6)"/><text x="301" y="86" text-anchor="middle" font-size="12">linked</text>
+    <path d="M570 95 H640" stroke="currentColor" marker-end="url(#a6)"/><text x="605" y="86" text-anchor="middle" font-size="12">reads</text>
+    <path d="M141 150 V186 H455 V154" stroke="var(--acc)" stroke-width="1.5" fill="none" stroke-dasharray="4 3" marker-end="url(#a7)"/>
+    <text x="298" y="206" text-anchor="middle" fill="var(--acc)" font-size="12.5">§2 changes → review task on R2 · consistency test in the gate</text>
+   </g>
+  </svg></div>
+  <figcaption>The rule cites the policy version it implements. When the text moves to v4.3, the rule stays at v4.2 until its owner updates it, and the gate shows that gap.</figcaption>
+ </figure>
+ <div class="codebox"><button class="copy" type="button">Copy</button><pre><code># rules.yaml: owned by Compliance, reviewed like code
+- id: R2
+  name: concentration
+  source: POL-SUIT-001@4.2#s2
+  params:
+    conservative_cap_pct: 20     # risk profile 1-2
+    balanced_cap_pct: 25         # risk profile 3
+    growth_cap_pct: 35           # risk profile 4-5
+    low_risk_fund_cap_pct: 60    # product risk 1-2
+  test:                          # the gate checks the section still says these
+    expect_in_source: ["20% per product", "25% per product", "35% per product", "up to 60%"]</code></pre></div>
+ <p>The consistency test can start as a plain string check (<code>expect_in_source</code>). Add an LLM extraction ("what is the per-product cap for profile 2 in this section?") later for sections where wording changes often.</p>
+</div></section>
+
+<section class="band" id="conflicts"><div class="wrap">
+ <h2>Duplicates are removed at the registry; conflicts go to a person</h2>
+ <div class="grid2">
+  <div>
+   <h3>Duplicates</h3>
+   <ul>
+    <li>The main defence is the registry: only the authoritative source is ingested.</li>
+    <li>During discovery, find unregistered copies by near-duplicate search (MinHash, or embedding similarity above about 0.95) and list them for owners to delete or mark non-authoritative.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Conflicts</h3>
+   <ul>
+    <li>For each changed chunk, retrieve the top 5 similar chunks from <i>other</i> policies.</li>
+    <li>Ask an LLM judge one narrow question: "Do these two passages state different values or requirements for the same thing?" Output is a flag plus the two quotes.</li>
+    <li>Flags go to both owners. Precedence handles them at retrieval until they're resolved, and the gate blocks a release that adds a new conflict between two authoritative sources.</li>
+   </ul>
+  </div>
+ </div>
+ <div class="callout">Example: group policy sets the conservative cap at 20%; a Hong Kong desk procedure says 25%. With jurisdiction tags, an SG RM never sees the HK text. For an HK RM, group policy outranks desk guidance, and the conflict sits in both owners' queues until one of them changes their document.</div>
+</div></section>
+
+<section class="band" id="ops"><div class="wrap">
+ <h2>BAU runs on clear owners, SLAs and one dashboard</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Activity</th><th>Policy owner</th><th>Knowledge ops</th><th>Compliance</th><th>Agent team</th></tr></thead>
+  <tbody>
+   <tr><td>Keep the source current</td><td>Responsible</td><td></td><td>Consulted</td><td></td></tr>
+   <tr><td>Registry row</td><td>Responsible</td><td>Accountable</td><td></td><td></td></tr>
+   <tr><td>Golden questions</td><td>Responsible</td><td>Supports</td><td>Consulted</td><td></td></tr>
+   <tr><td>Approve the behaviour diff</td><td>Accountable</td><td>Prepares</td><td>Signs off regulated content</td><td>Informed</td></tr>
+   <tr><td>Rule config</td><td>Consulted</td><td></td><td>Accountable</td><td>Informed</td></tr>
+   <tr><td>Pipeline, index, rollback</td><td></td><td>Accountable</td><td></td><td>Informed</td></tr>
+   <tr><td>Use the live index only</td><td></td><td></td><td></td><td>Responsible</td></tr>
+  </tbody>
+ </table></div>
+ <div class="grid2">
+  <div>
+   <h3>SLAs</h3>
+   <ul>
+    <li>Change detected → staged: within 4 hours.</li>
+    <li>Staged → diff in the owner's queue: same day.</li>
+    <li>Approved → live (or scheduled): within 1 business day.</li>
+    <li>Regulator-driven or urgent: expedited path with a named approver; tombstone first if the old text is harmful.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Dashboard</h3>
+   <ul>
+    <li><b>Staleness:</b> source changed, not live; hours waiting, by owner.</li>
+    <li><b>Gaps:</b> "not in the documents" answers, clustered monthly and sent to owners. The cheapest signal of missing policy.</li>
+    <li><b>Conflicts</b> open, and their age.</li>
+    <li><b>Hygiene:</b> ownerless sources, overdue reviews, rules pointing at an old version.</li>
+    <li><b>Safety:</b> retrievals of superseded or tombstoned chunks (should be 0); golden-set pass rate over time.</li>
+   </ul>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="rollout"><div class="wrap">
+ <h2>Start with the 20 policies the agent actually needs</h2>
+ <div class="steps">
+  <div><b>Phase 0 · scope</b><span>From the agent's query and citation logs, list the 20 or so policies it uses or misses most. Register them with owners. Find and mark their stray copies.</span></div>
+  <div><b>Phase 1 · pipeline</b><span>Connectors for the two or three systems those policies live in. Versioned chunks, immutable builds, the live alias, the effective-date filter, the answer log.</span></div>
+  <div><b>Phase 2 · gate</b><span>Golden sets with the owners, the behaviour diff, automatic checks, approval in a simple queue (a ticket per release is enough at first).</span></div>
+  <div><b>Phase 3 · rules</b><span>Move deciding numbers into rule config, link them to sections, add the consistency test.</span></div>
+  <div><b>Phase 4 · scale</b><span>More sources, the conflict judge, the full dashboard, hybrid search and a reranker if retrieval metrics call for them.</span></div>
+ </div>
+</div></section>
+
+<section class="band" id="copilot"><div class="wrap">
+ <h2>Applied to the copilot: three documents, six rules, four code changes</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Today</th><th>Gap</th><th>Change</th></tr></thead>
+  <tbody>
+   <tr><td><code>data/docs/*.md</code>, 3 files</td><td>No owner, version or dates beyond the title text</td><td>Three registry rows; <code>suitability_policy.md</code> becomes POL-SUIT-001@4.2</td></tr>
+   <tr><td><code>rag.py</code> cache keyed on <code>sha1(text)</code></td><td>A model or dimension change mixes vectors silently</td><td>Key on text + model + dims + task</td></tr>
+   <tr><td><code>chunk_docs()</code> prefix <code>[title / section]</code></td><td>No version, no metadata on the chunk</td><td>Add <code>policy_id@version</code> and the registry fields</td></tr>
+   <tr><td><code>search()</code> returns top k by cosine</td><td>No filters, no threshold</td><td>Pre-filter on dates and access; cut-off via a reranker</td></tr>
+   <tr><td><code>run_rules()</code> in the compliance agent: 20/25/35 at line 79, 60 at line 96, 40 at line 105, age 62 at line 108</td><td>Same numbers live in the policy text with no link</td><td><code>rules.yaml</code> with R1–R5 linked to §1–§5 (R0 and R6 are data checks); consistency test</td></tr>
+   <tr><td>No eval</td><td>Nothing tells you a doc change broke an answer</td><td>A golden set of about 30 questions over the three documents</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="risks"><div class="wrap">
+ <h2>Risks and open questions</h2>
+ <ul>
+  <li><b>Owner fatigue.</b> If every typo fix produces a review, owners stop reading. Mitigation: auto-approve releases whose behaviour diff is empty and whose checks pass; send only real answer changes.</li>
+  <li><b>Golden sets go stale.</b> They have to grow with each change, or the gate tests last year's questions. Make adding questions part of the release, not a separate chore.</li>
+  <li><b>Parsing is the weakest link.</b> Tables in PDFs, scanned annexes and tracked-change Word files break chunking quietly. The parse-quality checks are there for this; budget time for a few source-specific fixes.</li>
+  <li><b>Access mapping.</b> Mirroring each source's permissions into <code>access_groups</code> is easy for "all RMs" and hard for per-page ACLs. Open question: sync ACLs from the source, or restrict the agent to broadly readable policies.</li>
+  <li><b>Conflict judge precision.</b> An LLM judge will flag wording differences that aren't real conflicts. Start it in report-only mode and measure before letting it block releases.</li>
+  <li><b>Who owns the registry long-term</b>: knowledge ops, or the policy-governance function that already tracks policy reviews? The second is better if it exists.</li>
+ </ul>
+</div></section>
+
+<footer class="band"><div class="wrap muted">Design note for the banking RM copilot learning project. Policy names, IDs, page locators and numbers are illustrative.</div></footer>
+
+<script>
+{
+ for (const b of document.querySelectorAll('.copy')) {
+  b.addEventListener('click', async () => {
+   const t = b.nextElementSibling.textContent;
+   try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; }
+   catch (e) { b.textContent = 'Select and copy'; }
+   setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+  });
+ }
+}
+</script>
+</body>
+</html>
